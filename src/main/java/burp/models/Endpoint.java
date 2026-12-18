@@ -16,6 +16,11 @@ public class Endpoint {
     public Instant discoveredAt;
     public transient HttpRequestResponse originalRequestResponse;
 
+    /** Status for display: the code, or "linked" for a path that was never requested. */
+    public String statusLabel() {
+        return statusCode >= 0 ? String.valueOf(statusCode) : "linked";
+    }
+
     public Endpoint(String host, String method, String path, int statusCode) {
         this.host = host;
         this.method = method;

@@ -59,7 +59,7 @@ On Burp Suite Community Edition these checks are not registered; all panels work
 
 ## Requirements
 * Java 17+ (JDK runtime)
-* Burp Suite 2023.1.1+ (Minimum version supporting the Montoya API)
+* Burp Suite 2025.8+ (Montoya API level used by the extension); Scanner integration and Burp AI need Burp Suite Professional
 
 ## Installation
 

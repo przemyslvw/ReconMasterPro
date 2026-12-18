@@ -184,4 +184,30 @@ class SecretsScannerTest {
         assertFalse(r.replace("...", "").equals(v), r);
         assertTrue(r.replace("...", "").length() <= v.length() / 2, r);
     }
+
+    // ── Regresja (agy): powtórzony sekret, PEM, fragment na krawędzi okna ─
+
+    @Test
+    void repeatedSecretInContextIsRedactedEverywhere() {
+        String v = "Zx9kQ2mV8rT4wL7pN3bH6yJ1cF5dS0aG";
+        for (Secret s : scanner.scan("h", "/u", "api_key='" + v + "'; send('" + v + "');")) {
+            assertFalse(s.context.contains(v), s.context);
+        }
+    }
+
+    @Test
+    void privateKeyContextHasNoKeyMaterial() {
+        String pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw";
+        List<Secret> found = scanner.scan("h", "/u", pem);
+        assertFalse(found.isEmpty());
+        for (Secret s : found) assertFalse(s.context.contains("MIIEowIBAAKCAQEAu1SU1"), s.context);
+    }
+
+    @Test
+    void fragmentCutByWindowEdgeIsRedacted() {
+        String v = "Zx9kQ2mV8rT4wL7pN3bH6yJ1cF5dS0aG";
+        String w = "prefix text " + v.substring(0, 12);
+        String out = burp.modules.SecretsScannerAccess.redactEdge(w, v);
+        assertFalse(out.contains(v.substring(0, 12)), out);
+    }
 }

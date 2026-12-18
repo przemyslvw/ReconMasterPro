@@ -1,0 +1,70 @@
+package burp.modules;
+
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.models.Endpoint;
+import burp.models.Secret;
+import burp.models.Technology;
+import burp.utils.CveDatabase;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Regression tests that run the passive handlers end to end (with JDK-proxy HTTP fakes). */
+class PassiveHandlersTest {
+
+    @Test
+    void techFromHeadersAndCookiesIsFoundOnBodylessResponse() throws Exception {
+        List<Technology> found = new CopyOnWriteArrayList<>();
+        CveDatabase cve = new CveDatabase();
+        cve.load();
+        TechStackFingerprinter fp = new TechStackFingerprinter(found::add, cve);
+        fp.loadSignatures();
+
+        HttpRequest req = Fakes.request("a.example", "GET", "https://a.example/old", "/old");
+        Fakes.deliver(fp, Fakes.response(req, 302,
+            Fakes.headers("X-Powered-By", "PHP/8.1.2", "Set-Cookie", "PHPSESSID=abc", "Location", "/new"), ""));
+        Fakes.drain(fp);
+
+        assertTrue(found.stream().anyMatch(t -> t.name.equals("PHP")),
+            "Empty body must not stop header/cookie detection: " + found);
+    }
+
+    @Test
+    void endpointDiscoveryRecordsRequestAndLinksSeparately() throws Exception {
+        List<Endpoint> found = new CopyOnWriteArrayList<>();
+        EndpointDiscovery d = new EndpointDiscovery(found::add);
+
+        HttpRequest req = Fakes.request("a.example", "POST", "https://a.example/api/delete-item?id=5", "/api/delete-item");
+        Fakes.deliver(d, Fakes.response(req, 200,
+            Fakes.headers("Content-Type", "application/json"), "{\"url\":\"/admin\"}"));
+        Fakes.drain(d);
+
+        Endpoint observed = found.stream().filter(e -> e.path.equals("/api/delete-item")).findFirst().orElse(null);
+        Endpoint linked = found.stream().filter(e -> e.path.equals("/admin")).findFirst().orElse(null);
+        assertNotNull(observed, "The request itself must be recorded: " + found);
+        assertEquals("POST", observed.method);
+        assertEquals(200, observed.statusCode);
+        assertNotNull(linked, "Linked path must be recorded: " + found);
+        assertEquals("GET", linked.method, "A link does not inherit the page's method");
+        assertEquals(Endpoint.STATUS_UNKNOWN, linked.statusCode, "A link does not inherit the page's status");
+        assertNull(linked.originalRequestResponse, "A link must not carry the page's request/response");
+    }
+
+    @Test
+    void secretsHandlerDropsQueryAndKeepsDistinctSecretsWithEqualRedaction() throws Exception {
+        List<Secret> found = new CopyOnWriteArrayList<>();
+        SecretsScanner sc = new SecretsScanner(found::add);
+
+        // Two different keys whose redacted forms are identical (same 5-char prefix, < 24 chars)
+        String body = "k1='AKIAIOSFODNN7HFXJMYQ' k2='AKIAIZZZZZNN7QQXJMYP'";
+        HttpRequest req = Fakes.request("a.example", "GET", "https://a.example/app.js?token=SECRET123", "/app.js");
+        Fakes.deliver(sc, Fakes.response(req, 200, Fakes.headers("Content-Type", "application/javascript"), body));
+        Fakes.drain(sc);
+
+        assertEquals(2, found.stream().filter(s -> s.type.startsWith("AWS")).count(), "Distinct secrets lost: " + found.size());
+        assertTrue(found.stream().allMatch(s -> !s.url.contains("SECRET123")), "Query string leaked into Secret.url");
+    }
+}

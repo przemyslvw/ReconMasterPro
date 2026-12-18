@@ -208,9 +208,8 @@ public class AiAssistantPanel extends JPanel {
 
         // Consent covers the masking state shown in the dialog: turning masking off later
         // must ask again before unmasked data is sent.
-        String consentKey = provider.name() + "|" + destination
-            + "|maskSecrets=" + settings.isAiMaskSecrets()
-            + "|maskHosts=" + settings.isAiMaskDomains();
+        String consentKey = consentKey(provider, destination,
+            settings.isAiMaskSecrets(), settings.isAiMaskDomains());
         if (consentKey.equals(settings.getAiTransferConsent())) return true;
 
         String message = "<html><body style='width:380px'>" +
@@ -229,6 +228,10 @@ public class AiAssistantPanel extends JPanel {
         return true;
     }
 
+    static String consentKey(AiProvider provider, String destination, boolean maskSecrets, boolean maskHosts) {
+        return provider.name() + "|" + destination + "|maskSecrets=" + maskSecrets + "|maskHosts=" + maskHosts;
+    }
+
     private String aiDestination(AiProvider provider) {
         return switch (provider) {
             case BURP_AI  -> "Burp AI (PortSwigger)";
@@ -243,8 +246,10 @@ public class AiAssistantPanel extends JPanel {
             String host = java.net.URI.create(url.trim()).getHost();
             if (host == null) return false;
             host = host.toLowerCase(java.util.Locale.ROOT);
+            // Only real loopback literals: "127.attacker.com" or "127.0.0.1.nip.io" are
+            // remote names that merely start with 127.
             return host.equals("localhost") || host.equals("::1") || host.equals("[::1]")
-                || host.startsWith("127.");
+                || host.matches("127\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
         } catch (IllegalArgumentException e) {
             return false;
         }
@@ -324,7 +329,7 @@ public class AiAssistantPanel extends JPanel {
         } else if (provider == AiProvider.LOCAL) {
             warningHtml = "<html><body style='font-family:sans-serif;font-size:11px;'>" +
                     "<font color='#50c878'><b>&#x1F6E1;&#xFE0F; Local Mode Active</b></font><br>" +
-                    "Using local Ollama endpoint (" + settings.getAiLocalUrl() + ").<br>" +
+                    "Using local Ollama endpoint (" + escapeHtml(settings.getAiLocalUrl()) + ").<br>" +
                     "Recon data remains private and does not leave your machine." +
                     "</body></html>";
         } else {

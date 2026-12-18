@@ -15,14 +15,15 @@ import javax.swing.*;
 public class ReconMasterPro implements BurpExtension {
 
     public static MontoyaApi api;
-    private DatabaseManager db;
-    private EndpointDiscovery discovery;
-    private TechStackFingerprinter fingerprinter;
-    private SecretsScanner secretsScanner;
-    private CorsHunter corsHunter;
-    private GraphQLExtractor graphqlExtractor;
-    private CloudAssetsAggregator cloudAggregator;
-    private AiAssistantPanel aiAssistantPanel;
+    // Assigned on the EDT in initialize(), read by the unload handler on another thread.
+    private volatile DatabaseManager db;
+    private volatile EndpointDiscovery discovery;
+    private volatile TechStackFingerprinter fingerprinter;
+    private volatile SecretsScanner secretsScanner;
+    private volatile CorsHunter corsHunter;
+    private volatile GraphQLExtractor graphqlExtractor;
+    private volatile CloudAssetsAggregator cloudAggregator;
+    private volatile AiAssistantPanel aiAssistantPanel;
 
     /** Declares Burp AI use so Burp offers the per-extension "Use AI" switch. */
     @Override
@@ -118,6 +119,7 @@ public class ReconMasterPro implements BurpExtension {
                 graphqlPanel::getEndpoints
             );
             ReportPanel reportPanel = new ReportPanel(reportGenerator);
+            reportPanel.setDefaultFormat(settings.getDefaultExportFormat());
 
             aiAssistantPanel = new AiAssistantPanel(
                 settings,
@@ -132,6 +134,7 @@ public class ReconMasterPro implements BurpExtension {
             SettingsPanel settingsPanel = new SettingsPanel(settings, () -> {
                 secretsScanner.setEntropyThreshold(settings.getEntropyThreshold());
                 if (analyzer != null) analyzer.setWindowMinutes(settings.getTimelineWindowMinutes());
+                reportPanel.setDefaultFormat(settings.getDefaultExportFormat());
                 aiAssistantPanel.refreshSettings();
             });
 
@@ -182,7 +185,7 @@ public class ReconMasterPro implements BurpExtension {
             DatabaseManager d = dbFactory.get();
             d.initialize();
             return d;
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {   // LinkageError: SQLite native library missing
             api.logging().raiseErrorEvent("ReconMaster: timeline database unavailable (" + e.getMessage() +
                 "). Using an in-memory timeline for this session; other modules are unaffected.");
         }
@@ -190,7 +193,7 @@ public class ReconMasterPro implements BurpExtension {
             DatabaseManager mem = new DatabaseManager(":memory:");
             mem.initialize();
             return mem;
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {   // LinkageError: SQLite native library missing
             api.logging().raiseErrorEvent("ReconMaster: timeline disabled (" + e.getMessage() + ").");
             return null;
         }

@@ -24,6 +24,7 @@ public class CorsHunter extends AbstractReconHandler {
     );
 
     private final Consumer<CorsFinding> onFinding;
+    private final Set<String> passiveSeen = ConcurrentHashMap.newKeySet();
     private final Set<String> probedUrls = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     public CorsHunter(Consumer<CorsFinding> onFinding) {
@@ -39,9 +40,6 @@ public class CorsHunter extends AbstractReconHandler {
                     HttpRequest request = responseReceived.initiatingRequest();
                     if (request == null) return;
 
-                    String body = responseReceived.bodyToString();
-                    if (body == null) return;
-
                     Map<String, String> headers = headerMap(responseReceived.headers());
 
                     if (!headers.containsKey("access-control-allow-origin")) return;
@@ -53,8 +51,9 @@ public class CorsHunter extends AbstractReconHandler {
                     Optional<CorsFinding> finding =
                         CorsAnalyzer.analyze(host, url, method, headers, null);
 
-                    finding.ifPresent(f -> {
-                        f.originalRequestResponse = toTempFile(HttpRequestResponse.httpRequestResponse(request, responseReceived));
+                    // Same misconfiguration on the same resource: report once, before any copy is made.
+                    finding.filter(f -> passiveSeen.add(f.type + "|" + GraphQLExtractor.withoutQuery(f.url))).ifPresent(f -> {
+                        f.originalRequestResponse = persist(request, responseReceived);
                         f.pocHtml = CorsPoCGenerator.generate(f);
                         onFinding.accept(f);
                     });
@@ -70,6 +69,7 @@ public class CorsHunter extends AbstractReconHandler {
     /** Forgets probed URLs so a cleared panel can be repopulated by probing again. */
     public void reset() {
         probedUrls.clear();
+        passiveSeen.clear();
     }
 
     public void probe(String host, String url, String method) {

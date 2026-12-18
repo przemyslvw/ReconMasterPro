@@ -58,6 +58,13 @@ public class ReportPanel extends JPanel {
         add(statusBar,          BorderLayout.SOUTH);
     }
 
+    /** Applies the "Default export format" setting (HTML, JSON, Markdown, CSV). */
+    public void setDefaultFormat(String format) {
+        if (format == null) return;
+        String item = "CSV".equalsIgnoreCase(format) ? "CSV (ZIP)" : format;
+        SwingUtilities.invokeLater(() -> formatCombo.setSelectedItem(item));
+    }
+
     private void onExport() {
         String format = (String) formatCombo.getSelectedItem();
         String ext    = switch (format) {
@@ -73,6 +80,12 @@ public class ReportPanel extends JPanel {
 
         File outFile = fc.getSelectedFile();
         String host  = targetField.getText().trim();
+        try {
+            generator.snapshot(host);   // validates the target before anything is written
+        } catch (IllegalArgumentException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Invalid target", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         if (host.isEmpty()) {
             int answer = JOptionPane.showConfirmDialog(this,
                 "No target host given.\n\nThe report will contain findings from EVERY host seen in traffic,\n" +
@@ -111,7 +124,14 @@ public class ReportPanel extends JPanel {
     private void refreshSummary() {
         String host = targetField.getText().trim();
 
-        ReportData snap = generator.snapshot(host);
+        ReportData snap;
+        try {
+            snap = generator.snapshot(host);
+        } catch (IllegalArgumentException ex) {
+            summaryArea.setText(ex.getMessage());
+            statusLabel.setText("Invalid target.");
+            return;
+        }
         summaryArea.setText(
             "=== ReconMaster Pro — Data Summary ===\n\n" +
             "Target Host:      " + snap.targetHost + "\n" +

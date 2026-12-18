@@ -141,7 +141,8 @@ public class SecretsScanner extends AbstractReconHandler {
                     if (request == null) return;
 
                     String host = request.httpService().host();
-                    String url = request.url();
+                    // The query string can itself carry tokens; the URL goes to reports and AI.
+                    String url = GraphQLExtractor.withoutQuery(request.url());
 
                     String body = responseReceived.bodyToString();
                     if (body == null || body.isBlank()) return;
@@ -152,7 +153,8 @@ public class SecretsScanner extends AbstractReconHandler {
                     java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, responseReceived);
                     List<Secret> found = scan(host, url, body, null);
                     found.forEach(s -> {
-                        String key = s.host + "|" + s.type + "|" + s.value;
+                        // Full value in the key: redacted forms of different secrets can be equal.
+                        String key = s.host + "|" + s.type + "|" + s.fullValue;
                         if (seen.add(key)) {
                             s.originalRequestResponse = reqResp.get();
                             onSecretFound.accept(s);
@@ -194,7 +196,10 @@ public class SecretsScanner extends AbstractReconHandler {
                 if (value == null || value.isEmpty() || valueStart < 0) continue;
                 if (isFiltered(value)) continue;
 
-                String context = extractContext(body, m.start(), m.end(), valueStart, valueEnd);
+                // A PEM header is followed by the key itself: never put that material in context.
+                String context = sp.name.endsWith("Private Key")
+                    ? m.group() + " [key material redacted]"
+                    : extractContext(body, m.start(), m.end(), valueStart, valueEnd);
                 double entropy = EntropyCalculator.calculate(value);
 
                 Secret secret = new Secret(sp.name, sp.severity, value,
@@ -286,13 +291,33 @@ public class SecretsScanner extends AbstractReconHandler {
     private String extractContext(String body, int start, int end, int valueStart, int valueEnd) {
         int from = Math.max(0, start - CONTEXT_RADIUS);
         int to   = Math.min(body.length(), end + CONTEXT_RADIUS);
-        String redacted = Secret.redact(body.substring(valueStart, valueEnd));
-        String raw = (body.substring(from, valueStart) + redacted + body.substring(valueEnd, to))
-            .replaceAll("\\s+", " ")
-            .trim();
+        String value = body.substring(valueStart, valueEnd);
+        String redacted = Secret.redact(value);
+        // Every occurrence in the window (the same secret is often repeated nearby), plus
+        // fragments of an occurrence cut by the window edges.
+        String window = body.substring(from, to).replace(value, redacted);
+        window = redactEdgeFragments(window, value, redacted);
+        String raw = window.replaceAll("\\s+", " ").trim();
         if (from > 0)           raw = "..." + raw;
         if (to < body.length()) raw = raw + "...";
         return raw;
+    }
+
+    /** Window starts with a suffix or ends with a prefix (>= 4 chars) of the secret: redact it. */
+    static String redactEdgeFragments(String window, String value, String redacted) {
+        for (int len = Math.min(value.length() - 1, window.length()); len >= 4; len--) {
+            if (window.endsWith(value.substring(0, len))) {
+                window = window.substring(0, window.length() - len) + redacted;
+                break;
+            }
+        }
+        for (int len = Math.min(value.length() - 1, window.length()); len >= 4; len--) {
+            if (window.startsWith(value.substring(value.length() - len))) {
+                window = redacted + window.substring(len);
+                break;
+            }
+        }
+        return window;
     }
 
     public static boolean isTextualContent(String contentType) {

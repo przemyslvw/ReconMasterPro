@@ -100,7 +100,7 @@ public class EndpointDiscovery extends AbstractReconHandler {
             if (seenObserved.add(observedKey)) {
                 seenAny.add(observedKey);
                 report(new Endpoint(host, method, requestPath, statusCode,
-                    toTempFile(HttpRequestResponse.httpRequestResponse(request, responseReceived))));
+                    persist(request, responseReceived)));
             }
 
             // Paths linked from the body were never requested: GET, unknown status, and no
