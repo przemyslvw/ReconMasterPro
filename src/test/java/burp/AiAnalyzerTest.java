@@ -95,9 +95,26 @@ public class AiAnalyzerTest {
     void systemPromptIncludesCoreHeadings() {
         String prompt = analyzer.buildSystemPrompt();
         assertNotNull(prompt);
-        assertTrue(prompt.contains("Podsumowanie ryzyka"));
-        assertTrue(prompt.contains("Rekomendowane ataki"));
-        assertTrue(prompt.contains("Przykładowe polecenia / POC"));
+        assertTrue(prompt.contains("# Risk Summary"));
+        assertTrue(prompt.contains("# Recommended Attack Paths"));
+        assertTrue(prompt.contains("# PoC Commands & Scripts"));
+        assertTrue(prompt.contains("Write in English"));
+        // BApp Store extensions serve an international audience: no Polish in the prompt.
+        assertFalse(prompt.matches("(?s).*[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ].*"), prompt);
+    }
+
+    @Test
+    void hasFindingsIsFalseWhenEverySelectedModuleIsEmpty() {
+        assertFalse(analyzer.hasFindings(true, true, true, true, true, true));
+    }
+
+    @Test
+    void hasFindingsCountsOnlySelectedModules() {
+        endpoints.add(new Endpoint("target.com", "GET", "/api", 200));
+
+        assertTrue(analyzer.hasFindings(true, false, false, false, false, false));
+        assertFalse(analyzer.hasFindings(false, true, true, true, true, true),
+            "Endpoints exist but the Endpoints module is not selected");
     }
 
     @Test

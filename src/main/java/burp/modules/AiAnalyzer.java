@@ -44,14 +44,36 @@ public class AiAnalyzer {
     public String buildSystemPrompt() {
         return "You are an expert cybersecurity pentester and security researcher.\n" +
                "Analyze the target's attack surface based on the security findings and reconnaissance data provided below.\n" +
-               "Your task is to identify potential vulnerabilities, assess the risk, and recommend specific, actionable exploitation steps and commands.\n\n" +
-               "Format your output in Markdown with the following headings:\n" +
-               "# Podsumowanie ryzyka (Risk Summary)\n" +
+               "Your task is to identify potential vulnerabilities, assess the risk, and recommend specific, actionable exploitation steps and commands.\n" +
+               "Base every statement on the data provided. Use only the hosts, paths and values given; " +
+               "do not invent targets or use generic placeholders such as example.com.\n\n" +
+               "Write in English. Format your output in Markdown with the following headings:\n" +
+               "# Risk Summary\n" +
                "Provide a high-level summary of the target's attack surface and overall security posture.\n\n" +
-               "# Rekomendowane ataki (Recommended Attack Paths)\n" +
+               "# Recommended Attack Paths\n" +
                "Provide concrete attack paths and vulnerability assessments based on the gathered findings (CORS, Secrets, GraphQL, Cloud Assets, etc.).\n\n" +
-               "# Przykładowe polecenia / POC (PoC Commands & Scripts)\n" +
+               "# PoC Commands & Scripts\n" +
                "Provide specific, ready-to-run PoC commands (e.g. curl, python scripts, nmap commands) to verify and exploit the potential issues. Ensure any hostnames or secrets are replaced consistently with the masked values provided.";
+    }
+
+    /**
+     * True when at least one selected module has findings. With nothing to analyze the
+     * prompt would only list empty sections, and the model answers with generic advice.
+     */
+    public boolean hasFindings(boolean includeEndpoints, boolean includeTech, boolean includeSecrets,
+                               boolean includeCors, boolean includeCloud, boolean includeGraphql) {
+        return (includeEndpoints && !getInterestingEndpoints().isEmpty())
+            || (includeTech && notEmpty(techSupplier))
+            || (includeSecrets && notEmpty(secretSupplier))
+            || (includeCors && notEmpty(corsSupplier))
+            || (includeCloud && notEmpty(cloudSupplier))
+            || (includeGraphql && notEmpty(graphqlSupplier));
+    }
+
+    private static boolean notEmpty(Supplier<? extends List<?>> supplier) {
+        if (supplier == null) return false;
+        List<?> list = supplier.get();
+        return list != null && !list.isEmpty();
     }
 
     /**

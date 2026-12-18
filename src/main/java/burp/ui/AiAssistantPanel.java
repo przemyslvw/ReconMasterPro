@@ -406,6 +406,14 @@ public class AiAssistantPanel extends JPanel {
             return;
         }
 
+        if (!aiAnalyzer.hasFindings(includeEndpoints, includeTech, includeSecrets, includeCors, includeCloud, includeGraphql)) {
+            JOptionPane.showMessageDialog(this,
+                    "No recon data yet for the selected modules. Browse the target through Burp Proxy " +
+                    "first, then run the analysis again. Nothing was sent.",
+                    "Nothing to analyze", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
         // An unusable provider is reported before the consent dialog: asking to send data
         // that cannot be sent anyway was confusing (Burp AI on Community, "Use AI" off).
         String unavailable = providerUnavailableReason(settings.getAiProvider(), AiClient.isBurpAiAvailable());
