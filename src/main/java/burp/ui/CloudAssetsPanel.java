@@ -277,23 +277,13 @@ public class CloudAssetsPanel extends JPanel {
                 table, value, selected, focus, row, column);
             if (!selected) {
                 String status = String.valueOf(table.getValueAt(row, 2));
-                switch (status) {
-                    case "PUBLIC":
-                        c.setBackground(new Color(255, 160, 160));
-                        break;
-                    case "PRIVATE":
-                        c.setBackground(new Color(210, 235, 210));
-                        break;
-                    case "NOT_FOUND":
-                        c.setBackground(new Color(230, 230, 230));
-                        break;
-                    case "ERROR":
-                        c.setBackground(new Color(255, 220, 180));
-                        break;
-                    default:
-                        c.setBackground(Color.WHITE);
-                        break;
-                }
+                String level = switch (status) {
+                    case "PUBLIC" -> "CRITICAL";
+                    case "ERROR" -> "MEDIUM";
+                    case "PRIVATE" -> "LOW";
+                    default -> null;   // UNKNOWN, NOT_FOUND: no highlight
+                };
+                burp.ui.utils.ThemeColors.paintSeverity(c, table, level);
             }
             return c;
         }

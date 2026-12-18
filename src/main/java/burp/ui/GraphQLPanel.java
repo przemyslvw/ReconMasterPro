@@ -312,13 +312,13 @@ public class GraphQLPanel extends JPanel {
                                 break;
                         }
                     }
-                    setForeground(color);
+                    setForeground(selected ? getForeground() : burp.ui.utils.ThemeColors.readable(color));
                 } else if (obj instanceof String) {
                     String s = (String) obj;
                     if (s.startsWith("Queries") || s.startsWith("Mutations") ||
                             s.startsWith("Subscriptions") || s.startsWith("Types")) {
                         setFont(getFont().deriveFont(Font.BOLD));
-                        setForeground(Color.BLACK);
+                        if (!selected) setForeground(burp.ui.utils.ThemeColors.foreground());
                     }
                 }
             }

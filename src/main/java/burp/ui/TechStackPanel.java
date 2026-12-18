@@ -159,13 +159,7 @@ public class TechStackPanel extends JPanel {
                  boolean selected, boolean focus, int row, int column) {
             Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
             if (!selected) {
-                String sev = (String) table.getValueAt(row, 0);
-                Color bg = Color.WHITE;
-                if ("CRITICAL".equals(sev)) bg = new Color(255, 180, 180);
-                else if ("HIGH".equals(sev)) bg = new Color(255, 210, 170);
-                else if ("MEDIUM".equals(sev)) bg = new Color(255, 240, 180);
-                else if ("LOW".equals(sev)) bg = new Color(220, 240, 220);
-                c.setBackground(bg);
+                burp.ui.utils.ThemeColors.paintSeverity(c, table, (String) table.getValueAt(row, 0));
             }
             return c;
         }

@@ -194,9 +194,8 @@ public class EndpointsPanel extends JPanel {
             Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
             if (!selected) {
                 int risk = (int) table.getValueAt(row, 0);
-                if (risk >= 60)      c.setBackground(new Color(255, 200, 200));
-                else if (risk >= 30) c.setBackground(new Color(255, 240, 180));
-                else                 c.setBackground(Color.WHITE);
+                burp.ui.utils.ThemeColors.paintSeverity(c, table,
+                    risk >= 60 ? "HIGH" : risk >= 30 ? "MEDIUM" : null);
             }
             return c;
         }

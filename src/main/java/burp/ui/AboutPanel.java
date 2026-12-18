@@ -123,14 +123,14 @@ public class AboutPanel extends JPanel {
         String html = "<html><body style='font-family:sans-serif;font-size:12px;margin:0;padding:0;'>" +
                 "<b>Przemysław Majdak</b>" +
                 "<span style='color:gray;'>  &middot;  </span>" +
-                "<a href='mailto:majdak.przemyslaw@gmail.com'>majdak.przemyslaw@gmail.com</a>" +
+                "<a style='color:" + burp.ui.utils.ThemeColors.linkColorHex() + "' href='mailto:majdak.przemyslaw@gmail.com'>majdak.przemyslaw@gmail.com</a>" +
                 "</body></html>";
         return makeHtmlPane(html);
     }
 
     private JEditorPane buildLinkRow(String icon, String label, String url) {
         String html = "<html><body style='font-family:sans-serif;font-size:13px;margin:0;padding:0;'>" +
-                icon + "&nbsp;&nbsp;<a href='" + url + "'>" + label + "</a>" +
+                icon + "&nbsp;&nbsp;<a style='color:" + burp.ui.utils.ThemeColors.linkColorHex() + "' href='" + url + "'>" + label + "</a>" +
                 "</body></html>";
         return makeHtmlPane(html);
     }
