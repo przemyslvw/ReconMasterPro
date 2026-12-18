@@ -23,7 +23,7 @@ public class CorsPanel extends JPanel {
 
     private final DefaultTableModel tableModel;
     private final List<CorsFinding> findings = new ArrayList<>();
-    private final JTextArea detailArea;
+    private final burp.ui.utils.ReadOnlyTextView detailArea;
     private final JLabel statusLabel;
     private HttpRequestResponse currentlySelectedMessage;
     private final HttpRequestEditor requestEditor;
@@ -66,9 +66,7 @@ public class CorsPanel extends JPanel {
             }
         );
 
-        detailArea = new JTextArea();
-        detailArea.setEditable(false);
-        detailArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        detailArea = new burp.ui.utils.ReadOnlyTextView(api, "Select a finding to view details and PoC HTML.");
         detailArea.setText("Select a finding to view details and PoC HTML.");
 
         // Native Burp Message Editors
@@ -76,7 +74,7 @@ public class CorsPanel extends JPanel {
         responseEditor = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
 
         JTabbedPane detailTabs = new JTabbedPane();
-        detailTabs.addTab("Details & PoC", new JScrollPane(detailArea));
+        detailTabs.addTab("Details & PoC", detailArea.component());
         detailTabs.addTab("Request", requestEditor.uiComponent());
         detailTabs.addTab("Response", responseEditor.uiComponent());
 
@@ -157,6 +155,7 @@ public class CorsPanel extends JPanel {
             synchronized (findings) {
                 findings.clear();
             }
+            if (hunter != null) hunter.reset();
             tableModel.setRowCount(0);
             detailArea.setText("Select a finding to view details and PoC HTML.");
             statusLabel.setText("Findings: 0");
@@ -236,7 +235,6 @@ public class CorsPanel extends JPanel {
         sb.append("\n--- PoC HTML (click 'Copy PoC') ---\n\n");
         sb.append(finding.pocHtml != null ? finding.pocHtml : "(no PoC generated)");
         detailArea.setText(sb.toString());
-        detailArea.setCaretPosition(0);
     }
 
     private static class SeverityRowRenderer extends DefaultTableCellRenderer {

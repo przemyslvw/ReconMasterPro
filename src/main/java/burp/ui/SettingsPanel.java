@@ -7,7 +7,23 @@ import javax.swing.*;
 import javax.swing.border.TitledBorder;
 import java.awt.*;
 
-public class SettingsPanel extends JPanel {
+/**
+ * Extension settings. Registered in Burp's own Settings window
+ * ({@code registerSettingsPanel}); falls back to a sub-tab on Burp versions without it.
+ */
+public class SettingsPanel extends JPanel implements burp.api.montoya.ui.settings.SettingsPanel {
+
+    @Override
+    public JComponent uiComponent() {
+        return this;
+    }
+
+    @Override
+    public java.util.Set<String> keywords() {
+        return java.util.Set.of("ReconMaster", "recon", "AI", "Burp AI", "Gemini", "DeepSeek",
+            "Ollama", "entropy", "secrets", "timeline", "masking");
+    }
+
 
     private final SettingsManager settings;
 

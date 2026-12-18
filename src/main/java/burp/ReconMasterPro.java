@@ -30,6 +30,17 @@ public class ReconMasterPro implements BurpExtension {
         return java.util.Set.of(EnhancedCapability.AI_FEATURES);
     }
 
+    private final java.util.function.Supplier<DatabaseManager> dbFactory;
+
+    public ReconMasterPro() {
+        this(DatabaseManager::forProduction);
+    }
+
+    /** Tests pass an in-memory database so they never touch ~/.reconmaster. */
+    ReconMasterPro(java.util.function.Supplier<DatabaseManager> dbFactory) {
+        this.dbFactory = dbFactory;
+    }
+
     @Override
     public void initialize(MontoyaApi api) {
         ReconMasterPro.api = api;
@@ -38,13 +49,9 @@ public class ReconMasterPro implements BurpExtension {
         SwingUtilities.invokeLater(() -> {
             SettingsManager settings = new SettingsManager(api);
 
-            db = DatabaseManager.forProduction();
-            try {
-                db.initialize();
-            } catch (Exception e) {
-                api.logging().raiseErrorEvent("DB init failed: " + e.getMessage());
-                return;
-            }
+            // The database only backs the timeline: a failure there must not take down
+            // endpoint discovery, secrets, CORS and the rest of the extension.
+            db = openDatabase(api);
 
             EndpointsPanel endpointsPanel = new EndpointsPanel(api);
 
@@ -56,8 +63,10 @@ public class ReconMasterPro implements BurpExtension {
 
             TimelinePanel timelinePanel = new TimelinePanel(api);
             timelinePanel.setDatabase(db);
-            TimelineAnalyzer analyzer = new TimelineAnalyzer(db, timelinePanel::addEvent);
-            analyzer.setWindowMinutes(settings.getTimelineWindowMinutes());
+            final TimelineAnalyzer analyzer = db != null
+                ? new TimelineAnalyzer(db, timelinePanel::addEvent)
+                : null;
+            if (analyzer != null) analyzer.setWindowMinutes(settings.getTimelineWindowMinutes());
 
             CorsPanel corsPanel = new CorsPanel(api);
             corsHunter = new CorsHunter(corsPanel::addFinding);
@@ -74,20 +83,20 @@ public class ReconMasterPro implements BurpExtension {
 
             discovery = new EndpointDiscovery(ep -> {
                 endpointsPanel.addEndpoint(ep);
-                analyzer.trackEndpoint(ep);
+                if (analyzer != null) analyzer.trackEndpoint(ep);
             });
             api.http().registerHttpHandler(discovery);
 
             fingerprinter = new TechStackFingerprinter(tech -> {
                 techPanel.addTechnology(tech);
-                analyzer.trackTechnology(tech);
+                if (analyzer != null) analyzer.trackTechnology(tech);
             }, cveDb);
             fingerprinter.loadSignatures();
             api.http().registerHttpHandler(fingerprinter);
 
             secretsScanner = new SecretsScanner(secret -> {
                 secretsPanel.addSecret(secret);
-                analyzer.trackSecret(secret);
+                if (analyzer != null) analyzer.trackSecret(secret);
             });
             secretsScanner.setEntropyThreshold(settings.getEntropyThreshold());
             api.http().registerHttpHandler(secretsScanner);
@@ -119,7 +128,7 @@ public class ReconMasterPro implements BurpExtension {
 
             SettingsPanel settingsPanel = new SettingsPanel(settings, () -> {
                 secretsScanner.setEntropyThreshold(settings.getEntropyThreshold());
-                analyzer.setWindowMinutes(settings.getTimelineWindowMinutes());
+                if (analyzer != null) analyzer.setWindowMinutes(settings.getTimelineWindowMinutes());
                 aiAssistantPanel.refreshSettings();
             });
 
@@ -127,9 +136,21 @@ public class ReconMasterPro implements BurpExtension {
 
             AboutPanel aboutPanel = new AboutPanel();
 
+            // Settings belong in Burp's Settings window; keep a sub-tab only if this Burp
+            // version cannot host extension settings panels.
+            boolean nativeSettings;
+            try {
+                api.userInterface().registerSettingsPanel(settingsPanel);
+                nativeSettings = true;
+            } catch (Throwable t) {   // NoSuchMethodError / UnsupportedOperationException on older Burp
+                api.logging().logToOutput("ReconMaster: settings shown as a sub-tab (" + t + ")");
+                nativeSettings = false;
+            }
+
             ReconMasterTab tab = new ReconMasterTab(
                 endpointsPanel, techPanel, secretsPanel, timelinePanel, corsPanel,
-                graphqlPanel, cloudAssetsPanel, reportPanel, aiAssistantPanel, settingsPanel, aboutPanel
+                graphqlPanel, cloudAssetsPanel, reportPanel, aiAssistantPanel,
+                nativeSettings ? null : settingsPanel, aboutPanel
             );
 
             api.userInterface().registerSuiteTab("ReconMaster Pro", tab);
@@ -151,6 +172,25 @@ public class ReconMasterPro implements BurpExtension {
 
         api.logging().logToOutput("ReconMaster Pro loaded (Montoya API Edition). DB: " +
             System.getProperty("user.home") + "/.reconmaster/reconmaster.db");
+    }
+
+    private DatabaseManager openDatabase(MontoyaApi api) {
+        try {
+            DatabaseManager d = dbFactory.get();
+            d.initialize();
+            return d;
+        } catch (Exception e) {
+            api.logging().raiseErrorEvent("ReconMaster: timeline database unavailable (" + e.getMessage() +
+                "). Using an in-memory timeline for this session; other modules are unaffected.");
+        }
+        try {
+            DatabaseManager mem = new DatabaseManager(":memory:");
+            mem.initialize();
+            return mem;
+        } catch (Exception e) {
+            api.logging().raiseErrorEvent("ReconMaster: timeline disabled (" + e.getMessage() + ").");
+            return null;
+        }
     }
 
     private static void stopQuietly(String component, Runnable step) {

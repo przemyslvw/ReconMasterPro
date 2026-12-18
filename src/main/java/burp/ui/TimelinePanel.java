@@ -98,11 +98,7 @@ public class TimelinePanel extends JPanel {
         toolbar.add(clearBtn);
 
         // live filtr po hoście
-        hostFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { filterByHost(table, hostFilter.getText()); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { filterByHost(table, hostFilter.getText()); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {}
-        });
+        burp.ui.utils.FilterSupport.onTextChanged(hostFilter, () -> filterByHost(table, hostFilter.getText()));
 
         add(toolbar, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -160,7 +156,7 @@ public class TimelinePanel extends JPanel {
         TableRowSorter<?> sorter = (TableRowSorter<?>) table.getRowSorter();
         if (sorter == null) return;
         sorter.setRowFilter(text.isEmpty() ? null
-            : RowFilter.regexFilter("(?i)" + text, 3));
+            : burp.ui.utils.FilterSupport.caseInsensitive(text, 3));
     }
 
     private int getMinutes(JComboBox<String> combo) {

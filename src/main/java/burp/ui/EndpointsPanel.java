@@ -121,11 +121,7 @@ public class EndpointsPanel extends JPanel {
         JTextField filterField = new JTextField(20);
         filterField.putClientProperty("JTextField.placeholderText", "Filter path...");
 
-        filterField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { applyFilter(table, filterField.getText()); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { applyFilter(table, filterField.getText()); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {}
-        });
+        burp.ui.utils.FilterSupport.onTextChanged(filterField, () -> applyFilter(table, filterField.getText()));
 
         toolbar.add(new JLabel("Filter:"));
         toolbar.add(filterField);
@@ -166,7 +162,7 @@ public class EndpointsPanel extends JPanel {
         if (text.isEmpty()) {
             sorter.setRowFilter(null);
         } else {
-            sorter.setRowFilter(RowFilter.regexFilter("(?i)" + text, 3, 4));
+            sorter.setRowFilter(burp.ui.utils.FilterSupport.caseInsensitive(text, 3, 4));
         }
     }
 

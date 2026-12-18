@@ -14,7 +14,7 @@ public class ReportPanel extends JPanel {
     private final JComboBox<String> formatCombo;
     private final JTextField targetField;
     private final JLabel statusLabel;
-    private final JTextArea summaryArea;
+    private final burp.ui.utils.ReadOnlyTextView summaryArea;
 
     public ReportPanel(ReportGenerator generator) {
         super(new BorderLayout());
@@ -46,10 +46,7 @@ public class ReportPanel extends JPanel {
         toolbar.add(refreshBtn);
 
         // ── Podgląd summary ───────────────────────────────────────────────
-        summaryArea = new JTextArea();
-        summaryArea.setEditable(false);
-        summaryArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        summaryArea.setMargin(new Insets(12, 12, 12, 12));
+        summaryArea = new burp.ui.utils.ReadOnlyTextView(burp.ReconMasterPro.api, "Click 'Refresh Summary' to see current data counts.");
         summaryArea.setText("Click 'Refresh Summary' to see current data counts.");
 
         statusLabel = new JLabel("Ready.");
@@ -57,7 +54,7 @@ public class ReportPanel extends JPanel {
         statusBar.add(statusLabel);
 
         add(toolbar,            BorderLayout.NORTH);
-        add(new JScrollPane(summaryArea), BorderLayout.CENTER);
+        add(summaryArea.component(), BorderLayout.CENTER);
         add(statusBar,          BorderLayout.SOUTH);
     }
 

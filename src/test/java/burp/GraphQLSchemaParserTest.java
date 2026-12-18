@@ -206,4 +206,18 @@ class GraphQLSchemaParserTest {
         assertNotNull(schema);
         assertTrue(schema.types.isEmpty());
     }
+
+    // ── Regresja: błąd parsowania nie może być cichy ───────────────────
+
+    @Test
+    void malformedIntrospectionReportsParseError() {
+        GraphQLSchemaParser.ParsedSchema s = GraphQLSchemaParser.parse("{\"data\":{\"__schema\":");
+        assertTrue(s.types.isEmpty());
+        assertNotNull(s.parseError);
+    }
+
+    @Test
+    void emptyInputIsNotAnError() {
+        assertNull(GraphQLSchemaParser.parse("").parseError);
+    }
 }

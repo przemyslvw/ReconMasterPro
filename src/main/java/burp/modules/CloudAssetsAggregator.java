@@ -89,6 +89,11 @@ public class CloudAssetsAggregator extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
+    /** Forgets reported assets so they show up again after the panel is cleared. */
+    public void reset() {
+        globalSeen.clear();
+    }
+
     private void process(List<CloudAsset> assets, java.util.function.Supplier<HttpRequestResponse> reqResp) {
         for (CloudAsset asset : assets) {
             if (globalSeen.add(asset.deduplicationKey())) {

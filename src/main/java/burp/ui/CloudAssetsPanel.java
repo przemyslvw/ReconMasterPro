@@ -22,7 +22,7 @@ public class CloudAssetsPanel extends JPanel {
     private final DefaultTableModel tableModel;
     private final List<CloudAsset> assets = new ArrayList<>();
     private final JLabel statusLabel;
-    private final JTextArea detailArea;
+    private final burp.ui.utils.ReadOnlyTextView detailArea;
     private final MontoyaApi api;
 
     private CloudAssetsAggregator aggregator;
@@ -66,11 +66,7 @@ public class CloudAssetsPanel extends JPanel {
         );
 
         // panel dolny — szczegóły wybranego zasobu
-        detailArea = new JTextArea(6, 60);
-        detailArea.setEditable(false);
-        detailArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        detailArea.setLineWrap(true);
-        detailArea.setWrapStyleWord(true);
+        detailArea = new burp.ui.utils.ReadOnlyTextView(api, "");
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
@@ -100,11 +96,7 @@ public class CloudAssetsPanel extends JPanel {
 
         JTextField filterField = new JTextField(18);
         filterField.putClientProperty("JTextField.placeholderText", "Filter...");
-        filterField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e)  { applyFilter(table, filterField.getText()); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e)  { applyFilter(table, filterField.getText()); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {}
-        });
+        burp.ui.utils.FilterSupport.onTextChanged(filterField, () -> applyFilter(table, filterField.getText()));
 
         JButton exportBtn = new JButton("Export CSV");
         exportBtn.addActionListener(e -> exportCsv());
@@ -114,6 +106,7 @@ public class CloudAssetsPanel extends JPanel {
             synchronized (assets) {
                 assets.clear();
             }
+            if (aggregator != null) aggregator.reset();
             tableModel.setRowCount(0);
             detailArea.setText("");
             statusLabel.setText("Assets: 0");
@@ -135,7 +128,7 @@ public class CloudAssetsPanel extends JPanel {
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
             new JScrollPane(table),
-            new JScrollPane(detailArea));
+            detailArea.component());
         split.setResizeWeight(0.70);
 
         add(toolbar, BorderLayout.NORTH);
@@ -179,7 +172,6 @@ public class CloudAssetsPanel extends JPanel {
             "Asset URL:   " + a.url + "\n" +
             "Discovered:  " + a.discoveredAt
         );
-        detailArea.setCaretPosition(0);
     }
 
     private void checkAccess(CloudAsset asset, JTable table, int modelRow) {
@@ -226,7 +218,16 @@ public class CloudAssetsPanel extends JPanel {
         asset.accessStatus     = status;
         asset.accessStatusCode = code;
         SwingUtilities.invokeLater(() -> {
-            tableModel.setValueAt(status, modelRow, 2);
+            // The table may have been cleared or refilled while the HEAD request ran:
+            // locate the asset's current row instead of trusting the index from the click.
+            int row = -1;
+            synchronized (assets) {
+                for (int i = 0; i < assets.size(); i++) {
+                    if (assets.get(i) == asset) { row = i; break; }
+                }
+            }
+            if (row < 0 || row >= tableModel.getRowCount()) return;
+            tableModel.setValueAt(status, row, 2);
             statusLabel.setText("Access: " + status +
                 (code > 0 ? " (HTTP " + code + ")" : "") +
                 " — " + asset.bucketOrAccount);
@@ -237,7 +238,7 @@ public class CloudAssetsPanel extends JPanel {
     private void applyFilter(JTable table, String text) {
         TableRowSorter<?> sorter = (TableRowSorter<?>) table.getRowSorter();
         sorter.setRowFilter(text.isEmpty() ? null
-            : RowFilter.regexFilter("(?i)" + text, 0, 1, 3, 4, 5));
+            : burp.ui.utils.FilterSupport.caseInsensitive(text, 0, 1, 3, 4, 5));
     }
 
     private void exportCsv() {
