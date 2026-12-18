@@ -68,4 +68,11 @@ class IssueSpecTest {
         Secret b = new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "csrf=222", "h", "/u", "regex");
         assertEquals(IssueSpec.secret(a).detail(), IssueSpec.secret(b).detail());
     }
+
+    @Test
+    void cloudIssueDetailIsPerBucketNotPerObject() {
+        CloudAsset one = new CloudAsset(CloudProvider.S3, "assets", "https://assets.s3.amazonaws.com/a.png?X-Amz-Signature=1", "https://h/", "body");
+        CloudAsset two = new CloudAsset(CloudProvider.S3, "assets", "https://assets.s3.amazonaws.com/b.css", "https://h/x", "header-csp");
+        assertEquals(IssueSpec.cloudAsset(one).detail(), IssueSpec.cloudAsset(two).detail());
+    }
 }

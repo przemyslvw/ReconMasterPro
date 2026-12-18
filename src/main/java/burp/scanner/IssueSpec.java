@@ -76,8 +76,10 @@ public record IssueSpec(String name, String detail, String remediation, String b
     public static IssueSpec cloudAsset(CloudAsset a) {
         return new IssueSpec(
             PREFIX + "Cloud storage reference: " + a.provider.displayName,
-            "The response references <b>" + esc(a.provider.displayName) + "</b> storage <code>"
-                + esc(a.bucketOrAccount) + "</code> at <code>" + esc(burp.utils.UrlRedaction.redactQuery(a.url)) + "</code> (" + esc(a.sourceType) + ").",
+            // Provider and bucket only: object URLs and the place it was referenced vary, and
+            // the issue should consolidate to one per bucket (the evidence shows the details).
+            "The site references <b>" + esc(a.provider.displayName) + "</b> storage <code>"
+                + esc(a.bucketOrAccount) + "</code>.",
             "Check that the bucket or account does not allow anonymous listing or writing.",
             "Referenced cloud storage is part of the attack surface and is often misconfigured.",
             Severity.INFORMATION,

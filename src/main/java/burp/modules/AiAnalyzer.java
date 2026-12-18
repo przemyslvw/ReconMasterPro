@@ -236,6 +236,67 @@ public class AiAnalyzer {
     /**
      * Gathers all unique hosts from all data sources to build an OpSec host mapping dictionary.
      */
+    /** Domain-looking token; the last label is checked against KNOWN_TLDS separately. */
+    private static final Pattern DOMAIN_IN_TEXT = Pattern.compile(
+        "(?<![\\w.@-])((?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\\.)+([a-z]{2,24}))(?![\\w-])",
+        Pattern.CASE_INSENSITIVE);
+
+    /** Candidate IPv6 literal; validated by {@link #isIpv6Literal}. */
+    private static final Pattern IPV6_IN_TEXT = Pattern.compile("(?<![\\w:.])[0-9a-f:]{3,39}(?![\\w:])",
+        Pattern.CASE_INSENSITIVE);
+
+    /**
+     * TLDs accepted for free-text detection: common generic ones, internal-network names and
+     * the country TLDs in {@link #COUNTRY_TLDS}. Without this list "window.location" or "jquery.min.js"
+     * would be treated as host names.
+     */
+    private static final Set<String> KNOWN_TLDS = Set.of(
+        "com", "net", "org", "io", "dev", "app", "cloud", "ai", "co", "biz", "info", "tech", "online",
+        "site", "xyz", "gov", "edu", "mil", "int", "corp", "internal", "intra", "intranet", "lan",
+        "local", "localdomain", "home", "priv", "private", "test", "example", "invalid", "aws", "azure");
+
+    /** ISO 3166-1 alpha-2 codes plus "uk" and "eu" (".js", ".ts" are not country TLDs). */
+    private static final Set<String> COUNTRY_TLDS = Set.of(("ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw").split(" "));
+
+    /** Host names, IPv4 and IPv6 literals found in arbitrary text (excluding our placeholders). */
+    public static Set<String> hostsInText(String text) {
+        Set<String> out = new LinkedHashSet<>();
+        if (text == null || text.isEmpty()) return out;
+        java.util.regex.Matcher d = DOMAIN_IN_TEXT.matcher(text);
+        while (d.find()) {
+            String host = d.group(1).toLowerCase(Locale.ROOT);
+            String tld = d.group(2).toLowerCase(Locale.ROOT);
+            boolean placeholder = host.endsWith(".local") && host.matches("(s\\d+\\.)?target-\\d+\\.local");
+            // "/assets/app.js": a path segment, not a host (a host in a URL follows "//").
+            int at = d.start(1);
+            boolean pathSegment = at > 0 && text.charAt(at - 1) == '/' && (at < 2 || text.charAt(at - 2) != '/');
+            boolean knownTld = KNOWN_TLDS.contains(tld) || (tld.length() == 2 && COUNTRY_TLDS.contains(tld));
+            if (!placeholder && !pathSegment && knownTld) out.add(host);
+        }
+        java.util.regex.Matcher v4 = IPV4_IN_TEXT.matcher(text);
+        while (v4.find()) {
+            if (!isPlaceholderIp(v4.group())) out.add(v4.group());
+        }
+        java.util.regex.Matcher v6 = IPV6_IN_TEXT.matcher(text);
+        while (v6.find()) {
+            if (isIpv6Literal(v6.group())) out.add(v6.group().toLowerCase(Locale.ROOT));
+        }
+        return out;
+    }
+
+    /** "::" or eight groups, and parseable; times such as 12:30:45 are rejected. */
+    static boolean isIpv6Literal(String s) {
+        long colons = s.chars().filter(c -> c == ':').count();
+        if (!(s.contains("::") || colons == 7)) return false;
+        if (s.indexOf("::") != s.lastIndexOf("::")) return false;
+        try {
+            // A literal containing ':' is parsed, never resolved through DNS.
+            return java.net.InetAddress.getByName(s) instanceof java.net.Inet6Address;
+        } catch (java.net.UnknownHostException e) {
+            return false;
+        }
+    }
+
     private static final Pattern IPV4_IN_TEXT =
         Pattern.compile("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.]*\\d)");
 
@@ -339,16 +400,16 @@ public class AiAnalyzer {
             String parent = parentDomain(h);
             if (parent != null) uniqueHosts.add(parent);
         }
-        // IPv4 literals that appear only inside free text (secret context, paths).
+        // Hosts and addresses that appear only inside free text (secret context, paths, CORS
+        // header values): bundled JS often names internal infrastructure nobody visited.
         StringBuilder free = new StringBuilder();
         if (secretSupplier != null && secretSupplier.get() != null)
             for (Secret x : secretSupplier.get()) free.append(' ').append(x.context);
         if (endpointSupplier != null && endpointSupplier.get() != null)
             for (Endpoint e : endpointSupplier.get()) free.append(' ').append(e.path);
-        java.util.regex.Matcher ip = IPV4_IN_TEXT.matcher(free);
-        while (ip.find()) {
-            if (!isPlaceholderIp(ip.group())) uniqueHosts.add(ip.group());
-        }
+        if (corsSupplier != null && corsSupplier.get() != null)
+            for (CorsFinding c : corsSupplier.get()) free.append(' ').append(c.responseAcao).append(' ').append(c.testedOrigin);
+        uniqueHosts.addAll(hostsInText(free.toString()));
 
         Map<String, String> hostMap = new HashMap<>();
         int ipCounter = 1;

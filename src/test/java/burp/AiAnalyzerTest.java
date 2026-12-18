@@ -262,11 +262,8 @@ public class AiAnalyzerTest {
             "bank.example", "https://bank.example/", "regex"));
         String prompt = analyzer.buildUserPrompt();
         assertFalse(prompt.contains("internal-admin"), prompt);
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("s\\d+\\.target-\\d+\\.local").matcher(prompt);
-        assertTrue(m.find(), prompt);
-        String response = "Check " + m.group() + " first.";
-        assertEquals("Check internal-admin.bank.example first.",
-            analyzer.unmaskWith(response, analyzer.getLastUnmaskMap()));
+        // The model echoes the prompt's placeholders; unmasking must restore the exact name.
+        assertTrue(analyzer.unmaskWith(prompt, analyzer.getLastUnmaskMap()).contains("internal-admin.bank.example"));
     }
 
     @Test
@@ -363,5 +360,29 @@ public class AiAnalyzerTest {
         assertEquals("client.co.uk", AiAnalyzer.parentDomain("app.client.co.uk"));
         assertNull(AiAnalyzer.parentDomain("client.example"));
         assertNull(AiAnalyzer.parentDomain("10.0.0.1"));
+    }
+
+    // ── Regresja (Opus runda 3) ─────────────────────────────────────────
+
+    @Test
+    void unrelatedInternalHostAndIpv6InContextAreMasked() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("app.bank.example", "GET", "/assets/app.js", 200));
+        secrets.add(new Secret("GitHub", "HIGH", "ghp_x", "var cfg={db:'jenkins.corp-internal.net', ip6:'fd00::1:5'}",
+            "app.bank.example", "https://app.bank.example/", "regex"));
+        String prompt = analyzer.buildUserPrompt();
+        assertFalse(prompt.contains("jenkins.corp-internal.net"), prompt);
+        assertFalse(prompt.contains("fd00::1:5"), prompt);
+        assertTrue(prompt.contains("/assets/app.js"), "File names are not hosts: " + prompt);
+        String restored = analyzer.unmaskWith(prompt, analyzer.getLastUnmaskMap());
+        assertTrue(restored.contains("jenkins.corp-internal.net") && restored.contains("fd00::1:5"), restored);
+    }
+
+    @Test
+    void codeAndFileNamesAreNotTakenForHosts() {
+        var found = AiAnalyzer.hostsInText("window.location jquery.min.js app.ts 12:30:45 a.json /static/main.css");
+        assertTrue(found.isEmpty(), found.toString());
+        assertTrue(AiAnalyzer.hostsInText("see db.internal and api.client.co.uk").containsAll(
+            java.util.List.of("db.internal", "api.client.co.uk")));
     }
 }

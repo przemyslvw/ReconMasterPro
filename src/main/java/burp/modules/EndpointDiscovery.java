@@ -85,7 +85,8 @@ public class EndpointDiscovery extends AbstractReconHandler {
             while (relMatcher.find()) {
                 String candidate = relMatcher.group(1).trim().replaceAll("[\"']", "");
                 if (candidate.startsWith("/")) {
-                    extractedPaths.add(candidate.split("\\?")[0]);
+                    // path only: query, fragment (#access_token=) and matrix params (;jsessionid=)
+                    extractedPaths.add(candidate.split("[?#;]", 2)[0]);
                 }
             }
 
@@ -125,7 +126,7 @@ public class EndpointDiscovery extends AbstractReconHandler {
     private void extractJsonPaths(String json, Set<String> out) {
         Matcher m = JSON_URL_RE.matcher(json);
         while (m.find()) {
-            out.add(m.group(1).split("[?#]", 2)[0]);   // path only: query values can be tokens
+            out.add(m.group(1).split("[?#;]", 2)[0]);   // path only: query/fragment/matrix values can be tokens
         }
     }
 }
