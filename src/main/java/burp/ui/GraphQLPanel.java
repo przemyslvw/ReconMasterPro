@@ -173,6 +173,9 @@ public class GraphQLPanel extends JPanel {
                     tableModel.setValueAt(ep.introspectionEnabled ? "YES" : "NO", i, 3);
                     tableModel.setValueAt(ep.schemaLoaded ? "loaded"
                         : schema.parseError != null ? "parse error" : "disabled", i, 4);
+                    if (ep.schemaLoaded && schema.parseError != null) {
+                        tableModel.setValueAt("partial (parse error)", i, 4);
+                    }
                     break;
                 }
             }
@@ -189,7 +192,10 @@ public class GraphQLPanel extends JPanel {
                 }
             }
 
-            if (schema.parseError != null && schema.types.isEmpty()) {
+            if (schema.parseError != null && !schema.types.isEmpty()) {
+                statusLabel.setText("Schema partially loaded (" + schema.types.size()
+                    + " types) - parse error, see the extension's error log (" + ep.host + ")");
+            } else if (schema.parseError != null) {
                 statusLabel.setText("Schema parse failed - see the extension's error log (" + ep.host + ")");
             } else if (!ep.introspectionEnabled) {
                 statusLabel.setText("Introspection disabled on " + ep.host);

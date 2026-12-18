@@ -175,37 +175,40 @@ public class SecretsScanner extends AbstractReconHandler {
 
     public List<Secret> scan(String host, String url, String body, HttpRequestResponse originalRequestResponse) {
         List<Secret> results = new ArrayList<>();
+        List<int[]> spans = new ArrayList<>();          // match span of each result, for its context
+        List<Boolean> privateKey = new ArrayList<>();
+        List<String> sensitive = new ArrayList<>();      // every value to keep out of any context
 
         // 1. Regex patterns
         for (SecretPattern sp : PATTERNS) {
             Matcher m = sp.pattern.matcher(body);
             while (m.find()) {
                 String value;
-                int valueStart;
-                int valueEnd;
                 try {
                     int g = sp.captureGroup;
                     value = g == 0 ? m.group() : m.group(g);
-                    valueStart = g == 0 ? m.start() : m.start(g);
-                    valueEnd = g == 0 ? m.end() : m.end(g);
                 } catch (IndexOutOfBoundsException e) {
                     value = m.group();
-                    valueStart = m.start();
-                    valueEnd = m.end();
                 }
-                if (value == null || value.isEmpty() || valueStart < 0) continue;
+                if (value == null || value.isEmpty()) continue;
                 if (isFiltered(value)) continue;
 
-                // A PEM header is followed by the key itself: never put that material in context.
-                String context = sp.name.endsWith("Private Key")
-                    ? m.group() + " [key material redacted]"
-                    : extractContext(body, m.start(), m.end(), valueStart, valueEnd);
-                double entropy = EntropyCalculator.calculate(value);
+                boolean isKey = sp.name.contains("Private Key");
+                if (isKey) {
+                    // The header is the "value"; the key material after it is what must not leak.
+                    int end = body.indexOf("-----END", m.end());
+                    String material = body.substring(m.end(), end > 0 ? end : Math.min(body.length(), m.end() + 8192));
+                    if (!material.isBlank()) sensitive.add(material);
+                } else {
+                    sensitive.add(value);
+                }
 
                 Secret secret = new Secret(sp.name, sp.severity, value,
-                    context, host, url, "regex", originalRequestResponse);
-                secret.entropy = entropy;
+                    "", host, url, "regex", originalRequestResponse);
+                secret.entropy = EntropyCalculator.calculate(value);
                 results.add(secret);
+                spans.add(new int[]{m.start(), m.end()});
+                privateKey.add(isKey);
             }
         }
 
@@ -224,31 +227,26 @@ public class SecretsScanner extends AbstractReconHandler {
                 .anyMatch(s -> s.fullValue.equals(value));
             if (alreadyCaught) continue;
 
-            String context = extractContext(body, em.start(), em.end(), em.start(2), em.end(2));
+            sensitive.add(value);
             Secret secret = new Secret("High-Entropy Secret", "MEDIUM", value,
-                context, host, url, "entropy", originalRequestResponse);
+                "", host, url, "entropy", originalRequestResponse);
             secret.entropy = entropy;
             results.add(secret);
+            spans.add(new int[]{em.start(), em.end()});
+            privateKey.add(false);
         }
 
-        redactOtherSecretsInContexts(results);
+        // Contexts last, once every secret in the body is known: a window must not show
+        // any of them, nor a fragment of one cut by the window edge.
+        sensitive.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        for (int k = 0; k < results.size(); k++) {
+            Secret s = results.get(k);
+            int[] span = spans.get(k);
+            s.context = privateKey.get(k)
+                ? body.substring(span[0], span[1]) + " [key material redacted]"
+                : extractContext(body, span[0], span[1], sensitive);
+        }
         return results;
-    }
-
-    /**
-     * A context window can also contain a different secret found nearby (e.g. a key id
-     * next to its secret key). Replace every other full value in each context too.
-     */
-    private static void redactOtherSecretsInContexts(List<Secret> results) {
-        if (results.size() < 2) return;
-        for (Secret s : results) {
-            for (Secret other : results) {
-                if (other == s || other.fullValue == null || other.fullValue.isEmpty()) continue;
-                if (s.context.contains(other.fullValue)) {
-                    s.context = s.context.replace(other.fullValue, other.value);
-                }
-            }
-        }
     }
 
     // ── Filtry false-positive ─────────────────────────────────────────
@@ -284,23 +282,29 @@ public class SecretsScanner extends AbstractReconHandler {
     }
 
     /**
-     * Context window around a match with the secret itself replaced by its redacted form.
-     * The context is shown in reports, CSV/JSON/HTML exports and sent to AI providers,
-     * so it must never carry the full value (only {@link Secret#fullValue} does, locally).
+     * Context window around a match with every known secret in it replaced by its redacted
+     * form. The context is shown in reports, exports and sent to AI providers, so it must
+     * never carry a full value (only {@link Secret#fullValue} does, locally).
      */
-    private String extractContext(String body, int start, int end, int valueStart, int valueEnd) {
+    private String extractContext(String body, int start, int end, List<String> sensitive) {
         int from = Math.max(0, start - CONTEXT_RADIUS);
         int to   = Math.min(body.length(), end + CONTEXT_RADIUS);
-        String value = body.substring(valueStart, valueEnd);
-        String redacted = Secret.redact(value);
-        // Every occurrence in the window (the same secret is often repeated nearby), plus
-        // fragments of an occurrence cut by the window edges.
-        String window = body.substring(from, to).replace(value, redacted);
-        window = redactEdgeFragments(window, value, redacted);
+        String window = body.substring(from, to);
+        for (String v : sensitive) {
+            window = window.replace(v, redactedForm(v));
+        }
+        for (String v : sensitive) {
+            window = redactEdgeFragments(window, v, redactedForm(v));
+        }
         String raw = window.replaceAll("\\s+", " ").trim();
         if (from > 0)           raw = "..." + raw;
         if (to < body.length()) raw = raw + "...";
         return raw;
+    }
+
+    /** Key material (multi-line or long) shows nothing; a token shows its usual redacted form. */
+    private static String redactedForm(String v) {
+        return v.contains("\n") || v.length() > 200 ? "[key material redacted]" : Secret.redact(v.strip());
     }
 
     /** Window starts with a suffix or ends with a prefix (>= 4 chars) of the secret: redact it. */

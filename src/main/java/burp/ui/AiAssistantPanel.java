@@ -330,7 +330,9 @@ public class AiAssistantPanel extends JPanel {
             warningHtml = "<html><body style='font-family:sans-serif;font-size:11px;'>" +
                     "<font color='#50c878'><b>&#x1F6E1;&#xFE0F; Local Mode Active</b></font><br>" +
                     "Using local Ollama endpoint (" + escapeHtml(settings.getAiLocalUrl()) + ").<br>" +
-                    "Recon data remains private and does not leave your machine." +
+                    (isLoopback(settings.getAiLocalUrl())
+                        ? "Recon data remains private and does not leave your machine."
+                        : "<b>This address is not on this machine:</b> findings are sent over the network to it.") +
                     "</body></html>";
         } else {
             warningHtml = "<html><body style='font-family:sans-serif;font-size:11px;'>" +
@@ -395,7 +397,7 @@ public class AiAssistantPanel extends JPanel {
 
         String systemPrompt = aiAnalyzer.buildSystemPrompt();
         String userPrompt = aiAnalyzer.buildUserPrompt(includeEndpoints, includeTech, includeSecrets, includeCors, includeCloud, includeGraphql);
-        Map<String, String> hostMap = aiAnalyzer.getLastHostMap();
+        Map<String, String> unmaskMap = aiAnalyzer.getLastUnmaskMap();
 
         loadingStatusLabel.setText("Connecting to " + settings.getAiProvider() + " API...");
 
@@ -403,7 +405,7 @@ public class AiAssistantPanel extends JPanel {
             @Override
             public void onSuccess(String response) {
                 // Put real hosts back locally; the mapping itself never left this machine.
-                String unmasked = aiAnalyzer.unmaskText(response, hostMap);
+                String unmasked = aiAnalyzer.unmaskWith(response, unmaskMap);
                 SwingUtilities.invokeLater(() -> {
                     displayMarkdown(unmasked);
                     rightLayout.show(rightPanel, "RESULTS");

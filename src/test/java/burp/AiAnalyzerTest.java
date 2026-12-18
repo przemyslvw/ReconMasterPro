@@ -220,7 +220,7 @@ public class AiAnalyzerTest {
 
         assertFalse(prompt.contains("internal.bank.example"), prompt);
         assertFalse(prompt.contains("10.20.30.40"), prompt);
-        assertEquals("target-1.local", analyzer.getLastHostMap().get("internal.bank.example"));
+        assertTrue(analyzer.getLastHostMap().get("internal.bank.example").matches("target-\\d+\\.local"));
     }
 
     @Test
@@ -251,7 +251,22 @@ public class AiAnalyzerTest {
         Map<String, String> hostMap = Map.of("bank.example", "target-1.local");
         String masked = analyzer.maskText("see https://internal-admin.bank.example/x", hostMap);
         assertFalse(masked.contains("internal-admin"), masked);
-        assertTrue(masked.contains("https://target-1.local/x"), masked);
+        assertTrue(masked.matches("see https://s\\d+\\.target-1\\.local/x"), masked);
+    }
+
+    @Test
+    void absorbedSubdomainIsRestoredExactlyInTheResponse() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("bank.example", "GET", "/", 200));
+        secrets.add(new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "via internal-admin.bank.example",
+            "bank.example", "https://bank.example/", "regex"));
+        String prompt = analyzer.buildUserPrompt();
+        assertFalse(prompt.contains("internal-admin"), prompt);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("s\\d+\\.target-\\d+\\.local").matcher(prompt);
+        assertTrue(m.find(), prompt);
+        String response = "Check " + m.group() + " first.";
+        assertEquals("Check internal-admin.bank.example first.",
+            analyzer.unmaskWith(response, analyzer.getLastUnmaskMap()));
     }
 
     @Test
@@ -307,5 +322,46 @@ public class AiAnalyzerTest {
         // endpoints section excluded, secrets included
         String prompt = analyzer.buildUserPrompt(false, false, true, false, false, false);
         assertFalse(prompt.contains("hidden.example"), prompt);
+    }
+
+    // ── Regresja (agy runda 2) ──────────────────────────────────────────
+
+    @Test
+    void numericAndUnderscoreSubdomainsAreMasked() {
+        Map<String, String> hostMap = Map.of("bank.example", "target-1.local");
+        for (String h : new String[]{"01.bank.example", "v2.0.bank.example", "dev_api.bank.example"}) {
+            String masked = analyzer.maskText("https://" + h + "/api", hostMap);
+            assertFalse(masked.contains("bank.example"), masked);
+        }
+    }
+
+    @Test
+    void siblingSubdomainsAndInternalIpsInContextAreMasked() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("app.client.example", "GET", "/", 200));
+        secrets.add(new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ",
+            "login via sso.client.example from 10.42.19.8", "app.client.example", "https://app.client.example/", "regex"));
+        String prompt = analyzer.buildUserPrompt();
+        assertFalse(prompt.contains("sso.client.example"), prompt);
+        assertFalse(prompt.contains("10.42.19.8"), prompt);
+    }
+
+    @Test
+    void bucketNamedLikeHostDoesNotBreakUnmasking() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("client.com", "GET", "/", 200));
+        cloudAssets.add(new CloudAsset(CloudProvider.S3, "client.com", "https://s3.amazonaws.com/client.com/app.js",
+            "https://client.com/", "body"));
+        analyzer.buildUserPrompt();
+        String hostPlaceholder = analyzer.getLastHostMap().get("client.com");
+        assertEquals("see client.com", analyzer.unmaskWith("see " + hostPlaceholder, analyzer.getLastUnmaskMap()));
+    }
+
+    @Test
+    void parentDomainHeuristic() {
+        assertEquals("client.example", AiAnalyzer.parentDomain("a.b.client.example"));
+        assertEquals("client.co.uk", AiAnalyzer.parentDomain("app.client.co.uk"));
+        assertNull(AiAnalyzer.parentDomain("client.example"));
+        assertNull(AiAnalyzer.parentDomain("10.0.0.1"));
     }
 }

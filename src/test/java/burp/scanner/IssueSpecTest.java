@@ -51,4 +51,21 @@ class IssueSpecTest {
         assertEquals(IssueSpec.Confidence.TENTATIVE, s.confidence());
         assertTrue(s.detail().contains("CVE-2"));
     }
+
+    @Test
+    void passiveAndActiveWildcardFindingsHaveSameDetail() {
+        CorsFinding passive = new CorsFinding(CorsFinding.IssueType.WILDCARD_ORIGIN, "a", "https://a/x", "GET");
+        passive.responseAcao = "*";
+        CorsFinding active = new CorsFinding(CorsFinding.IssueType.WILDCARD_ORIGIN, "a", "https://a/x", "GET");
+        active.responseAcao = "*";
+        active.testedOrigin = "https://evil.attacker.com";
+        assertEquals(IssueSpec.cors(passive).detail(), IssueSpec.cors(active).detail());
+    }
+
+    @Test
+    void secretDetailDoesNotDependOnVolatileContext() {
+        Secret a = new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "csrf=111", "h", "/u", "regex");
+        Secret b = new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "csrf=222", "h", "/u", "regex");
+        assertEquals(IssueSpec.secret(a).detail(), IssueSpec.secret(b).detail());
+    }
 }
