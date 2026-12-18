@@ -179,8 +179,8 @@ public class SettingsManagerTest {
         assertEquals("", settings.getAiGoogleKey());
         assertEquals("", settings.getAiDeepSeekKey());
         assertEquals("http://localhost:11434/v1", settings.getAiLocalUrl());
-        assertEquals(AiProvider.GOOGLE, settings.getAiProvider());
-        assertEquals("gemini-1.5-flash", settings.getAiModel());
+        assertEquals(AiProvider.BURP_AI, settings.getAiProvider());
+        assertEquals("gemini-3.5-flash-lite", settings.getAiModel());
         assertTrue(settings.isAiMaskSecrets());
         assertTrue(settings.isAiMaskDomains());
     }
@@ -228,8 +228,8 @@ public class SettingsManagerTest {
         assertEquals("", settings.getAiGoogleKey());
         assertEquals("", settings.getAiDeepSeekKey());
         assertEquals("http://localhost:11434/v1", settings.getAiLocalUrl());
-        assertEquals(AiProvider.GOOGLE, settings.getAiProvider());
-        assertEquals("gemini-1.5-flash", settings.getAiModel());
+        assertEquals(AiProvider.BURP_AI, settings.getAiProvider());
+        assertEquals("gemini-3.5-flash-lite", settings.getAiModel());
         assertTrue(settings.isAiMaskSecrets());
         assertTrue(settings.isAiMaskDomains());
     }
@@ -237,6 +237,17 @@ public class SettingsManagerTest {
     @Test
     void corruptAiProviderFallsBackToDefault() {
         store.put("ai.provider", "UNKNOWN_PROVIDER");
-        assertEquals(AiProvider.GOOGLE, settings.getAiProvider());
+        assertEquals(AiProvider.BURP_AI, settings.getAiProvider());
+    }
+
+    // ── Zgoda na wysyłkę do AI ─────────────────────────────────────────
+
+    @Test
+    void aiTransferConsentDefaultsToNoneAndIsClearedByReset() {
+        assertEquals("", settings.getAiTransferConsent());
+        settings.setAiTransferConsent("DEEPSEEK|api.deepseek.com");
+        assertEquals("DEEPSEEK|api.deepseek.com", settings.getAiTransferConsent());
+        settings.resetToDefaults();
+        assertEquals("", settings.getAiTransferConsent());
     }
 }

@@ -7,7 +7,10 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public class ReportGenerator {
 
@@ -36,15 +39,7 @@ public class ReportGenerator {
     public enum Format { JSON, CSV, MARKDOWN, HTML }
 
     public void export(Format format, String targetHost, File outputFile) throws IOException {
-        ReportData data = new ReportData(
-            targetHost,
-            endpointSupplier.get(),
-            techSupplier.get(),
-            secretSupplier.get(),
-            corsSupplier.get(),
-            cloudSupplier.get(),
-            graphqlSupplier.get()
-        );
+        ReportData data = snapshot(targetHost);
 
         switch (format) {
             case JSON     -> writeText(JsonReportWriter.write(data), outputFile);
@@ -61,10 +56,67 @@ public class ReportGenerator {
         }
     }
 
+    public static final String ALL_HOSTS_LABEL = "All hosts (no filter)";
+
+    /**
+     * Report data restricted to the target host and its subdomains. Panels hold findings
+     * from every host seen in traffic (other clients, third parties), so an unfiltered
+     * export could leak one engagement's data into another's report. A blank target
+     * means an explicit "all hosts" export, labelled as such in the report.
+     */
     public ReportData snapshot(String targetHost) {
-        return new ReportData(targetHost,
-            endpointSupplier.get(), techSupplier.get(),
-            secretSupplier.get(), corsSupplier.get(),
-            cloudSupplier.get(), graphqlSupplier.get());
+        String target = normalizeHost(targetHost);
+        if (target.isEmpty()) {
+            return new ReportData(ALL_HOSTS_LABEL,
+                endpointSupplier.get(), techSupplier.get(),
+                secretSupplier.get(), corsSupplier.get(),
+                cloudSupplier.get(), graphqlSupplier.get());
+        }
+        return new ReportData(target,
+            filter(endpointSupplier.get(), e -> e.host, target),
+            filter(techSupplier.get(),     t -> t.host, target),
+            filter(secretSupplier.get(),   s -> s.host, target),
+            filter(corsSupplier.get(),     c -> c.host, target),
+            // A bucket is third-party by nature: keep it when it was referenced from the target.
+            filter(cloudSupplier.get(),    a -> normalizeHost(a.sourceUrl), target),
+            filter(graphqlSupplier.get(),  g -> g.host, target));
+    }
+
+    private static <T> List<T> filter(List<T> items, Function<T, String> hostOf, String target) {
+        if (items == null) return List.of();
+        return items.stream()
+            .filter(i -> matchesTarget(hostOf.apply(i), target))
+            .collect(Collectors.toList());
+    }
+
+    /** True for the target itself and its subdomains ("api.a.pl" matches "a.pl", "xa.pl" does not). */
+    static boolean matchesTarget(String host, String target) {
+        String h = normalizeHost(host);
+        if (h.isEmpty()) return false;
+        return h.equals(target) || h.endsWith("." + target);
+    }
+
+    /** Accepts a bare host or a URL; returns the lowercase host without scheme, port or path. */
+    static String normalizeHost(String hostOrUrl) {
+        if (hostOrUrl == null) return "";
+        String s = hostOrUrl.trim().toLowerCase(Locale.ROOT);
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+        int cut = s.length();
+        for (char c : new char[]{'/', '?', '#'}) {
+            int i = s.indexOf(c);
+            if (i >= 0 && i < cut) cut = i;
+        }
+        s = s.substring(0, cut);
+        int at = s.lastIndexOf('@');
+        if (at >= 0) s = s.substring(at + 1);
+        if (s.startsWith("[")) {               // IPv6 literal
+            int end = s.indexOf(']');
+            return end > 0 ? s.substring(0, end + 1) : s;
+        }
+        int colon = s.indexOf(':');
+        if (colon >= 0) s = s.substring(0, colon);
+        while (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s;
     }
 }

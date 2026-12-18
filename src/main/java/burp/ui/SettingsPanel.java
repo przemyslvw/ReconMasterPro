@@ -180,6 +180,12 @@ public class SettingsPanel extends JPanel {
 
     // ── Actions ──────────────────────────────────────────────────────────
 
+    /** Re-reads the masking flags after they were changed from the AI Assistant panel. */
+    public void syncMaskFlags() {
+        aiMaskSecretsCheck.setSelected(settings.isAiMaskSecrets());
+        aiMaskDomainsCheck.setSelected(settings.isAiMaskDomains());
+    }
+
     private void onSave() {
         try {
             settings.setEntropyThreshold(
@@ -191,9 +197,12 @@ public class SettingsPanel extends JPanel {
                 (String) exportFormatCombo.getSelectedItem());
 
             // Save AI settings
-            settings.setAiProvider((AiProvider) aiProviderCombo.getSelectedItem());
-            Object modelSel = aiModelCombo.getSelectedItem();
-            settings.setAiModel(modelSel != null ? modelSel.toString() : "");
+            AiProvider providerSel = (AiProvider) aiProviderCombo.getSelectedItem();
+            settings.setAiProvider(providerSel);
+            if (providerSel != AiProvider.BURP_AI) {
+                Object modelSel = aiModelCombo.getSelectedItem();
+                settings.setAiModel(modelSel != null ? modelSel.toString() : "");
+            }
             settings.setAiGoogleKey(new String(aiGoogleKeyField.getPassword()));
             settings.setAiDeepSeekKey(new String(aiDeepSeekKeyField.getPassword()));
             settings.setAiLocalUrl(aiLocalUrlField.getText());
@@ -245,16 +254,25 @@ public class SettingsPanel extends JPanel {
         AiProvider selected = (AiProvider) aiProviderCombo.getSelectedItem();
         if (selected == null) return;
 
+        // Burp AI chooses the model itself: keep the stored model for the other providers
+        // and just disable the field.
+        aiModelCombo.setEnabled(selected != AiProvider.BURP_AI);
+        if (selected == AiProvider.BURP_AI) return;
+
         // Remember the current text to avoid clearing it unnecessarily
         Object current = aiModelCombo.getSelectedItem();
         String currentText = current != null ? current.toString() : "";
 
         DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
         switch (selected) {
+            case BURP_AI:
+                break;   // handled above
             case GOOGLE:
-                model.addElement("gemini-1.5-flash");
-                model.addElement("gemini-1.5-pro");
-                model.addElement("gemini-2.0-flash");
+                // Stable IDs per Gemini API models page (checked 2026-12-18).
+                model.addElement("gemini-3.5-flash-lite");
+                model.addElement("gemini-3.1-flash-lite");
+                model.addElement("gemini-3.6-flash");
+                model.addElement("gemini-3.8-flash");
                 break;
             case DEEPSEEK:
                 model.addElement("deepseek-chat");

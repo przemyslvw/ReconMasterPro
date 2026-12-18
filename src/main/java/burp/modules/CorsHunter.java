@@ -33,7 +33,7 @@ public class CorsHunter extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> {
+            submitPassive(responseReceived.body().length(), () -> {
                 try {
                     HttpRequest request = responseReceived.initiatingRequest();
                     if (request == null) return;
@@ -54,7 +54,7 @@ public class CorsHunter extends AbstractReconHandler {
                         CorsAnalyzer.analyze(host, url, method, headers, null);
 
                     finding.ifPresent(f -> {
-                        f.originalRequestResponse = HttpRequestResponse.httpRequestResponse(request, responseReceived);
+                        f.originalRequestResponse = toTempFile(HttpRequestResponse.httpRequestResponse(request, responseReceived));
                         f.pocHtml = CorsPoCGenerator.generate(f);
                         onFinding.accept(f);
                     });
@@ -71,7 +71,7 @@ public class CorsHunter extends AbstractReconHandler {
         String key = method + "|" + url;
         if (!probedUrls.add(key)) return;
 
-        executor.submit(() -> {
+        submitUserAction(() -> {
             try {
                 java.net.URL parsed = new java.net.URL(url);
                 int port = parsed.getPort();
@@ -105,7 +105,7 @@ public class CorsHunter extends AbstractReconHandler {
                         CorsAnalyzer.analyze(host, url, method, responseHeaders, origin);
 
                     finding.ifPresent(f -> {
-                        f.originalRequestResponse = reqResp;
+                        f.originalRequestResponse = toTempFile(reqResp);
                         f.pocHtml = CorsPoCGenerator.generate(f);
                         onFinding.accept(f);
                     });

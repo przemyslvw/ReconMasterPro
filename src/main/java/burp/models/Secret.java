@@ -36,11 +36,17 @@ public class Secret {
         this.originalRequestResponse = originalRequestResponse;
     }
 
-    private static String redact(String v) {
+    /**
+     * Redacted form safe to show outside the local detail view. Reveals at most a quarter
+     * of the value as a prefix and the last 4 characters only for values of 24+ characters,
+     * so short secrets are never reconstructable from prefix + suffix.
+     */
+    public static String redact(String v) {
         if (v == null) return "";
-        if (v.length() <= 8) return "***";
-        return v.substring(0, Math.min(8, v.length())) +
-               "..." +
-               v.substring(Math.max(0, v.length() - 4));
+        int len = v.length();
+        if (len <= 8) return "***";
+        String prefix = v.substring(0, Math.min(8, len / 4));
+        String suffix = len >= 24 ? v.substring(len - 4) : "";
+        return prefix + "..." + suffix;
     }
 }

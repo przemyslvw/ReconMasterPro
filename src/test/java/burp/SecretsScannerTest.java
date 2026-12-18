@@ -148,4 +148,40 @@ class SecretsScannerTest {
         assertFalse(found.isEmpty());
         assertFalse(found.get(0).context.isEmpty());
     }
+
+    // ── Regresja: kontekst nie może zawierać pełnego sekretu ──────────
+
+    @Test
+    void contextDoesNotContainFullSecret() {
+        String key = "AKIAIOSFODNN7HFXJMYQ";
+        String body = "let secret = '" + key + "'; // aws key";
+        List<Secret> found = scanner.scan("example.com", "/app.js", body);
+        assertFalse(found.isEmpty());
+        for (Secret s : found) {
+            assertFalse(s.context.contains(key), "Kontekst zawiera pełny sekret: " + s.context);
+            assertTrue(s.context.contains(s.value), "Kontekst powinien mieć wersję zredagowaną: " + s.context);
+        }
+    }
+
+    @Test
+    void contextRedactsOtherSecretsNearby() {
+        String keyId = "AKIAIOSFODNN7HFXJMYQ";
+        String body = "aws_key_id='" + keyId + "' api_key='Zx9kQ2mV8rT4wL7pN3bH6yJ1cF5dS0aG'";
+        List<Secret> found = scanner.scan("example.com", "/app.js", body);
+        assertTrue(found.size() >= 2, "Oczekiwano dwóch sekretów: " + found.size());
+        for (Secret s : found) {
+            for (Secret other : found) {
+                assertFalse(s.context.contains(other.fullValue),
+                    "Kontekst " + s.type + " zawiera pełną wartość " + other.type + ": " + s.context);
+            }
+        }
+    }
+
+    @Test
+    void redactionNeverRevealsWholeShortSecret() {
+        String v = "abcdefghij12";   // 12 znaków
+        String r = Secret.redact(v);
+        assertFalse(r.replace("...", "").equals(v), r);
+        assertTrue(r.replace("...", "").length() <= v.length() / 2, r);
+    }
 }

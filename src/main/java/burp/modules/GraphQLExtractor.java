@@ -35,7 +35,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent requestToBeSent) {
         if (isFromAuditableSource(requestToBeSent.toolSource())) {
-            executor.submit(() -> processRequest(requestToBeSent));
+            submitPassive(requestToBeSent.body().length(), () -> processRequest(requestToBeSent));
         }
         return RequestToBeSentAction.continueWith(requestToBeSent);
     }
@@ -43,7 +43,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> processResponse(responseReceived));
+            submitPassive(responseReceived.body().length(), () -> processResponse(responseReceived));
         }
         return ResponseReceivedAction.continueWith(responseReceived);
     }
@@ -70,7 +70,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
                 String key = host + "|" + url;
                 final String finalMethod = detectionMethod;
                 discovered.computeIfAbsent(key, k -> {
-                    HttpRequestResponse reqResp = HttpRequestResponse.httpRequestResponse(request, null);
+                    HttpRequestResponse reqResp = toTempFile(HttpRequestResponse.httpRequestResponse(request, null));
                     GraphQLEndpoint ep = new GraphQLEndpoint(host, url, finalMethod, reqResp);
                     onEndpointFound.accept(ep);
                     return ep;
@@ -93,12 +93,12 @@ public class GraphQLExtractor extends AbstractReconHandler {
             if (body == null || body.isBlank()) return;
 
             if (GraphQLDetector.isGraphQLResponseBody(body)) {
-                HttpRequestResponse reqResp = HttpRequestResponse.httpRequestResponse(request, response);
+                java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, response);
 
                 if (GraphQLDetector.isIntrospectionResponse(body)) {
                     String key = host + "|" + url;
                     GraphQLEndpoint ep = discovered.computeIfAbsent(key, k -> {
-                        GraphQLEndpoint e = new GraphQLEndpoint(host, url, "response-body", reqResp);
+                        GraphQLEndpoint e = new GraphQLEndpoint(host, url, "response-body", reqResp.get());
                         onEndpointFound.accept(e);
                         return e;
                     });
@@ -114,7 +114,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
 
                 String key = host + "|" + url;
                 discovered.computeIfAbsent(key, k -> {
-                    GraphQLEndpoint ep = new GraphQLEndpoint(host, url, "response-body", reqResp);
+                    GraphQLEndpoint ep = new GraphQLEndpoint(host, url, "response-body", reqResp.get());
                     onEndpointFound.accept(ep);
                     return ep;
                 });
@@ -129,7 +129,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
      * Wysyła standardowe zapytanie do wskazanego endpointu i parsuje odpowiedź.
      */
     public void runIntrospection(GraphQLEndpoint endpoint) {
-        executor.submit(() -> {
+        submitUserAction(() -> {
             try {
                 String introspectionQuery =
                     "{\"query\":\"{__schema{queryType{name}mutationType{name}" +

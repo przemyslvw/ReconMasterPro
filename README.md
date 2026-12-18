@@ -1,4 +1,4 @@
-# ReconMaster Pro
+# ReconMaster Pro - Passive HTTP Recon Suite
 
 > Automated reconnaissance workflows for Burp Suite Community Edition (Powered by the modern Montoya API)
 
@@ -16,7 +16,7 @@ ReconMaster Pro is an offline, high-performance target reconnaissance extension 
 | **CORS Hunter** | Passive auditing for wildcard, null origin, and credentials misconfigurations with PoC generator. |
 | **Cloud Assets Aggregator** | Detects public S3, Azure Blob, and Google Cloud Storage buckets in JS/HTML/CSP headers. |
 | **Report Generator** | Offloads report compilation to a background thread to generate HTML, JSON, CSV, or Markdown. |
-| **🤖 AI Security Analyst** | Feeds all collected recon data into an AI model (Google Gemini, DeepSeek, or local Ollama) to generate a prioritized attack surface report with exploitation recommendations. |
+| **🤖 AI Security Analyst** | Feeds all collected recon data into an AI model (Burp AI by default, or Google Gemini, DeepSeek, local Ollama) to generate a prioritized attack surface report with exploitation recommendations. |
 
 ## 🤖 AI Security Analyst
 
@@ -24,7 +24,7 @@ The **AI Assistant** tab gives you an autonomous AI-powered analyst that reviews
 
 ### How It Works
 1. Configure which modules to include (Technologies & CVEs, Endpoints, CORS, GraphQL, Cloud Assets, Secrets).
-2. Select an AI provider in **Settings** — supports **Google Gemini**, **DeepSeek**, and **Ollama** (local).
+2. Select an AI provider in **Settings** — supports **Burp AI** (default), **Google Gemini**, **DeepSeek**, and **Ollama** (local).
 3. Click **Analyze Attack Surface** — the AI agent receives your recon data and returns a prioritized report with:
    - Critical vulnerabilities and exploitation paths
    - Risk-ranked findings per module
@@ -35,12 +35,13 @@ The **AI Assistant** tab gives you an autonomous AI-powered analyst that reviews
 | Mode | Privacy |
 |------|---------|
 | **Local (Ollama)** | 🛡️ All data stays on your machine — recommended for confidential engagements |
-| **Cloud (Gemini / DeepSeek)** | ⚠️ Findings are transmitted to the cloud API — use masking options |
+| **Cloud (Burp AI / Gemini / DeepSeek)** | ⚠️ Findings are transmitted to the cloud API — use masking options |
 
 Enable **Mask Secrets** and **Mask Domains** in Settings to anonymize sensitive values before transmission.
 
 ### Supported AI Providers
-- **Google Gemini** — gemini-2.0-flash, gemini-1.5-pro (default)
+- **Burp AI** (default) - requires Burp Suite Professional with AI enabled; tick "Use AI" for this extension in Extensions > Installed
+- **Google Gemini** - gemini-3.5-flash-lite (default), gemini-3.1-flash-lite, gemini-3.6-flash, gemini-3.8-flash
 - **DeepSeek** — deepseek-chat, deepseek-reasoner
 - **Ollama (Local)** — llama3, mistral, codellama, and any locally hosted model
 
@@ -72,8 +73,8 @@ Go to the **ReconMaster Pro** tab and open **Settings**:
 | Active scanning | Off | Run active target endpoint discovery probes |
 | Timeline window | 60 min | Time window for active changes analysis |
 | Export format | JSON | Default report export format |
-| AI Provider | Gemini | AI backend for the AI Analyst (`GOOGLE`, `DEEPSEEK`, `LOCAL`) |
-| AI Model | gemini-1.5-flash | Model name sent to the AI provider |
+| AI Provider | Burp AI | AI backend for the AI Analyst (`BURP_AI`, `GOOGLE`, `DEEPSEEK`, `LOCAL`) |
+| AI Model | gemini-3.5-flash-lite | Model name sent to third-party providers (ignored for Burp AI) |
 | AI API Key | — | Your API key for the selected cloud provider |
 | Mask Secrets | On | Anonymize detected secrets before sending to AI |
 | Mask Domains | On | Replace real hostnames with placeholders before sending to AI |

@@ -47,7 +47,7 @@ public class EndpointDiscovery extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> processResponse(responseReceived));
+            submitPassive(responseReceived.body().length(), () -> processResponse(responseReceived));
         }
         return ResponseReceivedAction.continueWith(responseReceived);
     }
@@ -90,12 +90,12 @@ public class EndpointDiscovery extends AbstractReconHandler {
                 extractJsonPaths(body, extractedPaths);
             }
 
+            java.util.function.Supplier<HttpRequestResponse> reqRespRef = lazyTempCopy(request, responseReceived);
             for (String p : extractedPaths) {
                 String dedupeKey = method + "|" + host + "|" + p;
                 if (!seen.add(dedupeKey)) continue;
 
-                HttpRequestResponse reqResp = HttpRequestResponse.httpRequestResponse(request, responseReceived);
-                Endpoint ep = new Endpoint(host, method, p, statusCode, reqResp);
+                Endpoint ep = new Endpoint(host, method, p, statusCode, reqRespRef.get());
                 ep.patternGroup = patternMatcher.normalize(p);
                 ep.riskScore = riskScorer.score(ep);
 

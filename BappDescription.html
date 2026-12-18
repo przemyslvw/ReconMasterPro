@@ -12,7 +12,7 @@
 </ul>
 
 <h3>AI Security Analyst (Optional):</h3>
-<p>The <strong>AI Assistant</strong> tab can send collected recon data to an external AI API (Google Gemini, DeepSeek, or a local Ollama instance) to generate a prioritised attack surface report with exploitation recommendations. <strong>External network calls are made only when you explicitly click "Analyze Attack Surface"</strong> — the extension makes no outbound connections otherwise. Use <em>Mask Secrets</em> and <em>Mask Domains</em> in Settings to anonymise findings before transmission. For confidential engagements, choose the Local (Ollama) mode — all data stays on your machine.</p>
+<p>The <strong>AI Assistant</strong> tab can send collected recon data to an AI model (Burp AI by default; Google Gemini, DeepSeek or a local Ollama instance as alternatives) to generate a prioritised attack surface report with exploitation recommendations. <strong>External network calls are made only when you explicitly click "Analyze Attack Surface"</strong> — the extension makes no outbound connections otherwise. A one-time confirmation names the destination before the first transfer. Secret masking and host pseudonymisation are on by default and can be toggled next to the Analyze button. For confidential engagements, choose the Local (Ollama) mode — all data stays on your machine.</p>
 
 <h3>Architecture &amp; Performance:</h3>
 <p>Written utilizing the modern PortSwigger Montoya API and optimized for minimum footprint (typical memory usage &lt; 100MB). All network requests, heavy regex matching, and database operations are processed asynchronously, ensuring the Burp UI remains responsive.</p>

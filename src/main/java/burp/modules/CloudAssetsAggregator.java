@@ -44,7 +44,7 @@ public class CloudAssetsAggregator extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> {
+            submitPassive(responseReceived.body().length(), () -> {
                 try {
                     HttpRequest request = responseReceived.initiatingRequest();
                     if (request == null) return;
@@ -54,7 +54,7 @@ public class CloudAssetsAggregator extends AbstractReconHandler {
                     List<HttpHeader> headers = responseReceived.headers();
                     String contentType = getContentType(headers);
 
-                    HttpRequestResponse reqResp = HttpRequestResponse.httpRequestResponse(request, responseReceived);
+                    java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, responseReceived);
 
                     // ── 1. Nagłówki ─────────────────────────────────────────
                     for (HttpHeader header : headers) {
@@ -89,10 +89,10 @@ public class CloudAssetsAggregator extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
-    private void process(List<CloudAsset> assets, HttpRequestResponse reqResp) {
+    private void process(List<CloudAsset> assets, java.util.function.Supplier<HttpRequestResponse> reqResp) {
         for (CloudAsset asset : assets) {
-            asset.originalRequestResponse = reqResp;
             if (globalSeen.add(asset.deduplicationKey())) {
+                asset.originalRequestResponse = reqResp.get();
                 onAssetFound.accept(asset);
             }
         }
