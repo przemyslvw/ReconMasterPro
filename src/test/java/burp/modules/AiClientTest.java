@@ -37,6 +37,7 @@ public class AiClientTest {
     private MontoyaApi fakeApi;
     private SettingsManager settings;
     private AiClient client;
+    private JdkTestTransport transport;
 
     // Tracker fields for mock server requests
     private volatile String lastRequestPath;
@@ -87,7 +88,8 @@ public class AiClientTest {
         );
 
         settings = new SettingsManager(fakeApi);
-        client = new AiClient(settings, new JdkTestTransport());
+        transport = new JdkTestTransport();
+        client = new AiClient(settings, transport);
 
         // Start mock HTTP Server on random port
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -197,6 +199,7 @@ public class AiClientTest {
         JsonObject requestJson = JsonParser.parseString(lastRequestBody).getAsJsonObject();
         assertEquals("deepseek-chat", requestJson.get("model").getAsString());
         assertTrue(requestJson.has("messages"));
+        assertEquals(AiClient.REQUEST_TIMEOUT_MILLIS, transport.lastTimeoutMillis);
     }
 
     @Test
@@ -223,6 +226,51 @@ public class AiClientTest {
 
         JsonObject requestJson = JsonParser.parseString(lastRequestBody).getAsJsonObject();
         assertEquals("llama3", requestJson.get("model").getAsString());
+        assertEquals(AiClient.LOCAL_MAX_TOKENS, requestJson.get("max_tokens").getAsInt());
+        assertEquals(AiClient.LOCAL_REQUEST_TIMEOUT_MILLIS, transport.lastTimeoutMillis,
+            "A local model on CPU needs more than the cloud timeout");
+    }
+
+    @Test
+    void localAnswerCutByTokenLimitIsMarked() throws Exception {
+        settings.setAiProvider(AiProvider.LOCAL);
+        settings.setAiLocalUrl("http://127.0.0.1:" + port + "/v1");
+        settings.setAiModel("llama3");
+        responseToReturn = "{\"choices\":[{\"finish_reason\":\"length\","
+            + "\"message\":{\"role\":\"assistant\",\"content\":\"Partial\"}}]}";
+
+        String response = client.sendPrompt("Sys", "User");
+
+        assertTrue(response.startsWith("Partial"), response);
+        assertTrue(response.contains("cut at " + AiClient.LOCAL_MAX_TOKENS + " tokens"), response);
+    }
+
+    @Test
+    void localAnswerFinishedNormallyIsNotMarked() throws Exception {
+        settings.setAiProvider(AiProvider.LOCAL);
+        settings.setAiLocalUrl("http://127.0.0.1:" + port + "/v1");
+        settings.setAiModel("llama3");
+        responseToReturn = "{\"choices\":[{\"finish_reason\":\"stop\","
+            + "\"message\":{\"role\":\"assistant\",\"content\":\"Complete\"}}]}";
+
+        assertEquals("Complete", client.sendPrompt("Sys", "User"));
+    }
+
+    @Test
+    void missingResponseGivesReadableMessageInsteadOfHttpError0() {
+        // Burp reports a timeout or refused connection as a response with status code 0.
+        AiClient noAnswer = new AiClient(settings, (url, body, headers, timeoutMillis) ->
+            new AiClient.HttpTransport.Response(0, ""));
+        settings.setAiProvider(AiProvider.LOCAL);
+        settings.setAiLocalUrl("http://127.0.0.1:18082/v1");
+        settings.setAiModel("llama3");
+        try {
+            IOException e = assertThrows(IOException.class, () -> noAnswer.sendPrompt("Sys", "User"));
+            assertFalse(e.getMessage().contains("HTTP Error 0"), e.getMessage());
+            assertTrue(e.getMessage().startsWith("No response from 127.0.0.1:18082 within 600 s"), e.getMessage());
+        } finally {
+            noAnswer.shutdown();
+        }
     }
 
     @Test
@@ -322,10 +370,14 @@ public class AiClientTest {
     /** Test-only transport: plain JDK client against the local stub server. */
     private static final class JdkTestTransport implements AiClient.HttpTransport {
         private final java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
+        volatile long lastTimeoutMillis = -1;
 
         @Override
-        public Response post(String url, String body, Map<String, String> headers) throws IOException {
+        public Response post(String url, String body, Map<String, String> headers, long timeoutMillis)
+                throws IOException {
+            lastTimeoutMillis = timeoutMillis;
             java.net.http.HttpRequest.Builder b = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                .timeout(java.time.Duration.ofMillis(timeoutMillis))
                 .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
             headers.forEach(b::header);
             try {
