@@ -66,6 +66,10 @@ public class ReportGenerator {
      */
     public ReportData snapshot(String targetHost) {
         String target = normalizeHost(targetHost);
+        if (target.isEmpty() && targetHost != null && !targetHost.isBlank()) {
+            // e.g. "https://" or ":8080": never fall back to exporting every host
+            throw new IllegalArgumentException("Not a valid target host: " + targetHost.trim());
+        }
         if (target.isEmpty()) {
             return new ReportData(ALL_HOSTS_LABEL,
                 endpointSupplier.get(), techSupplier.get(),
@@ -93,11 +97,15 @@ public class ReportGenerator {
     static boolean matchesTarget(String host, String target) {
         String h = normalizeHost(host);
         if (h.isEmpty()) return false;
+        if (h.contains(":") || target.contains(":")) return h.equals(target);   // IPv6: exact only
         return h.equals(target) || h.endsWith("." + target);
     }
 
-    /** Accepts a bare host or a URL; returns the lowercase host without scheme, port or path. */
-    static String normalizeHost(String hostOrUrl) {
+    /**
+     * Accepts a bare host or a URL; returns the lowercase host without scheme, port or path.
+     * IPv6 is returned without brackets ("[::1]:8080" and "::1" both give "::1").
+     */
+    public static String normalizeHost(String hostOrUrl) {
         if (hostOrUrl == null) return "";
         String s = hostOrUrl.trim().toLowerCase(Locale.ROOT);
         int scheme = s.indexOf("://");
@@ -110,9 +118,12 @@ public class ReportGenerator {
         s = s.substring(0, cut);
         int at = s.lastIndexOf('@');
         if (at >= 0) s = s.substring(at + 1);
-        if (s.startsWith("[")) {               // IPv6 literal
+        if (s.startsWith("[")) {               // bracketed IPv6, optional port
             int end = s.indexOf(']');
-            return end > 0 ? s.substring(0, end + 1) : s;
+            return end > 1 ? s.substring(1, end) : "";
+        }
+        if (s.indexOf(':') != s.lastIndexOf(':')) {
+            return s;                          // bare IPv6 (two or more colons, no port)
         }
         int colon = s.indexOf(':');
         if (colon >= 0) s = s.substring(0, colon);

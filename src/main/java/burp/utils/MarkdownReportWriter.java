@@ -56,7 +56,7 @@ public class MarkdownReportWriter {
               .append(" | ").append(e(e.path))
               .append(" | ").append(e(e.patternGroup))
               .append(" | ").append(e.riskScore)
-              .append(" | ").append(e.statusCode)
+              .append(" | ").append(e.statusLabel())
               .append(" |\n");
         }
         sb.append("\n");

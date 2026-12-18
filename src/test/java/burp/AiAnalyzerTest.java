@@ -237,10 +237,75 @@ public class AiAnalyzerTest {
 
     @Test
     void maskingIsSinglePassAndDoesNotChainReplacements() {
+        // The longer key is replaced first; its placeholder is itself a (shorter) key.
+        // Sequential replacement used to chain: aa.example.com -> b.example -> target-2.local
         Map<String, String> hostMap = new HashMap<>();
-        hostMap.put("a.example", "target-1.local");
-        hostMap.put("target-1.local", "target-2.local");
+        hostMap.put("aa.example.com", "b.example");
+        hostMap.put("b.example", "target-2.local");
 
-        assertEquals("target-1.local", analyzer.maskText("a.example", hostMap));
+        assertEquals("b.example", analyzer.maskText("aa.example.com", hostMap));
+    }
+
+    @Test
+    void unmappedSubdomainLabelsAreNotLeaked() {
+        Map<String, String> hostMap = Map.of("bank.example", "target-1.local");
+        String masked = analyzer.maskText("see https://internal-admin.bank.example/x", hostMap);
+        assertFalse(masked.contains("internal-admin"), masked);
+        assertTrue(masked.contains("https://target-1.local/x"), masked);
+    }
+
+    @Test
+    void mappedSubdomainWinsOverParent() {
+        Map<String, String> hostMap = Map.of("bank.example", "target-1.local", "api.bank.example", "target-2.local");
+        assertEquals("https://target-2.local/", analyzer.maskText("https://api.bank.example/", hostMap));
+    }
+
+    @Test
+    void suffixProbeOriginIsMaskedAndUnmaskedBack() {
+        Map<String, String> hostMap = Map.of("bank.example", "target-1.local");
+        String masked = analyzer.maskText("Origin https://bank.example.evil.attacker.com", hostMap);
+        assertFalse(masked.contains("bank.example"), masked);
+        assertEquals("Origin https://bank.example.evil.attacker.com", analyzer.unmaskText(masked, hostMap));
+    }
+
+    @Test
+    void bucketNamesDoNotRewriteUnrelatedPaths() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("shop.example", "GET", "/assets/app.js", 200));
+        cloudAssets.add(new CloudAsset(CloudProvider.S3, "assets", "https://s3.amazonaws.com/assets/x.png",
+            "https://shop.example/", "body"));
+        String prompt = analyzer.buildUserPrompt();
+        assertTrue(prompt.contains("/assets/app.js"), "Endpoint path was rewritten: " + prompt);
+        assertTrue(prompt.contains("bucket-1"), prompt);
+        assertFalse(prompt.contains("s3.amazonaws.com/assets"), "Bucket in its own URL must be masked: " + prompt);
+    }
+
+    @Test
+    void ipv6HostsAreMasked() {
+        settings.setAiMaskDomains(true);
+        cloudAssets.add(new CloudAsset(CloudProvider.S3, "b", "http://[2001:db8::1]:8080/b/x",
+            "http://[2001:db8::1]:8080/", "body"));
+        String prompt = analyzer.buildUserPrompt();
+        assertFalse(prompt.contains("2001:db8::1"), prompt);
+    }
+
+    @Test
+    void queryStringsAreDroppedWhenSecretsAreMasked() {
+        settings.setAiMaskSecrets(true);
+        settings.setAiMaskDomains(false);
+        secrets.add(new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "c", "a.example",
+            "https://a.example/x?access_token=abc123", "regex"));
+        assertFalse(analyzer.buildUserPrompt().contains("abc123"));
+    }
+
+    @Test
+    void hostsFromUnselectedSectionsAreStillMasked() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("hidden.example", "GET", "/", 200));
+        secrets.add(new Secret("AWS", "HIGH", "AKIAIOSFODNN7HFXJMYQ", "seen on hidden.example login",
+            "a.example", "https://a.example/", "regex"));
+        // endpoints section excluded, secrets included
+        String prompt = analyzer.buildUserPrompt(false, false, true, false, false, false);
+        assertFalse(prompt.contains("hidden.example"), prompt);
     }
 }

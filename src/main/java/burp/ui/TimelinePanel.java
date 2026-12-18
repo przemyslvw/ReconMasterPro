@@ -38,7 +38,11 @@ public class TimelinePanel extends JPanel {
         };
 
         JTable table = new JTable(model);
-        table.setAutoCreateRowSorter(false); // utrzymuj porządek chronologiczny
+        // A sorter is needed for the host filter, but sorting stays off so rows keep their
+        // chronological order (without a sorter the filter silently did nothing).
+        javax.swing.table.TableRowSorter<DefaultTableModel> sorter = new javax.swing.table.TableRowSorter<>(model);
+        for (int c = 0; c < COLUMNS.length; c++) sorter.setSortable(c, false);
+        table.setRowSorter(sorter);
         table.getColumnModel().getColumn(0).setPreferredWidth(70);   // Time
         table.getColumnModel().getColumn(1).setPreferredWidth(140);  // Type
         table.getColumnModel().getColumn(2).setPreferredWidth(70);   // Severity

@@ -79,7 +79,7 @@ public class AboutPanel extends JPanel {
         card.add(Box.createVerticalStrut(4));
         card.add(buildInfoLine("License", "MIT"));
         card.add(Box.createVerticalStrut(4));
-        card.add(buildInfoLine("Requires", "Burp Suite 2023.1.1+ · Java 17+"));
+        card.add(buildInfoLine("Requires", "Burp Suite 2025.8+ · Java 17+"));
         card.add(Box.createVerticalStrut(4));
         card.add(buildInfoLine("API", "Montoya API 2026.4"));
 

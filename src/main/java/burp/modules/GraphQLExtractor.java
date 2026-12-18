@@ -72,7 +72,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
                 String key = host + "|" + url;
                 final String finalMethod = detectionMethod;
                 discovered.computeIfAbsent(key, k -> {
-                    HttpRequestResponse reqResp = toTempFile(HttpRequestResponse.httpRequestResponse(request, null));
+                    HttpRequestResponse reqResp = persist(request, null);
                     GraphQLEndpoint ep = new GraphQLEndpoint(host, url, finalMethod, reqResp);
                     onEndpointFound.accept(ep);
                     return ep;

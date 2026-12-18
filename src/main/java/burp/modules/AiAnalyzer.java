@@ -69,7 +69,10 @@ public class AiAnalyzer {
         Map<String, String> hostMap = maskDomains ? buildOpSecHostMap(includeEndpoints, includeTech, includeSecrets, includeCors, includeCloud, includeGraphql) : Collections.emptyMap();
         // The real-host mapping stays local: it is used only to unmask the model's response
         // (see unmaskText) and must never be part of the prompt.
-        lastHostMap = Map.copyOf(hostMap);
+        Map<String, String> bucketMap = maskDomains ? buildBucketMap() : Collections.emptyMap();
+        Map<String, String> unmaskMap = new HashMap<>(hostMap);
+        unmaskMap.putAll(bucketMap);
+        lastHostMap = Map.copyOf(unmaskMap);
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Target Reconnaissance & Security Findings Report\n\n");
@@ -118,7 +121,8 @@ public class AiAnalyzer {
                 for (Endpoint e : endpoints) {
                     String eHost = maskDomains ? maskText(e.host, hostMap) : e.host;
                     String ePath = maskDomains ? maskText(e.path, hostMap) : e.path;
-                    sb.append(String.format("| %s | %s | %d | %d | %s |\n", e.method, ePath, e.statusCode, e.riskScore, eHost));
+                    String status = e.statusCode >= 0 ? String.valueOf(e.statusCode) : "linked, not requested";
+                    sb.append(String.format("| %s | %s | %s | %d | %s |\n", e.method, ePath, status, e.riskScore, eHost));
                 }
                 sb.append("\n");
             }
@@ -135,7 +139,7 @@ public class AiAnalyzer {
                 sb.append("|---|---|---|---|---|---|---|---|\n");
                 for (CorsFinding c : cors) {
                     String cHost = maskDomains ? maskText(c.host, hostMap) : c.host;
-                    String cUrl = maskDomains ? maskText(c.url, hostMap) : c.url;
+                    String cUrl = maskDomains ? maskText(urlForPrompt(c.url, maskSecrets), hostMap) : urlForPrompt(c.url, maskSecrets);
                     String cOrigin = maskDomains ? maskText(c.testedOrigin, hostMap) : c.testedOrigin;
                     String cAcao = maskDomains ? maskText(c.responseAcao, hostMap) : c.responseAcao;
                     String cAcac = maskDomains ? maskText(c.responseAcac, hostMap) : c.responseAcac;
@@ -157,7 +161,7 @@ public class AiAnalyzer {
                 sb.append("|---|---|---|---|---|\n");
                 for (GraphQLEndpoint g : gqls) {
                     String gHost = maskDomains ? maskText(g.host, hostMap) : g.host;
-                    String gUrl = maskDomains ? maskText(g.url, hostMap) : g.url;
+                    String gUrl = maskDomains ? maskText(urlForPrompt(g.url, maskSecrets), hostMap) : urlForPrompt(g.url, maskSecrets);
                     sb.append(String.format("| %s | %s | %s | %b | %b |\n",
                             gHost, gUrl, g.detectionMethod, g.introspectionEnabled, g.schemaLoaded));
                 }
@@ -175,9 +179,13 @@ public class AiAnalyzer {
                 sb.append("| Provider | Bucket/Account | URL | Source URL | Source Type | Access Status | HTTP Code |\n");
                 sb.append("|---|---|---|---|---|---|---|\n");
                 for (CloudAsset c : clouds) {
-                    String cBucket = maskDomains ? maskText(c.bucketOrAccount, hostMap) : c.bucketOrAccount;
-                    String cUrl = maskDomains ? maskText(c.url, hostMap) : c.url;
-                    String cSource = maskDomains ? maskText(c.sourceUrl, hostMap) : c.sourceUrl;
+                    String cBucket = maskDomains ? bucketMap.getOrDefault(lower(c.bucketOrAccount), c.bucketOrAccount) : c.bucketOrAccount;
+                    String cUrl = urlForPrompt(c.url, maskSecrets);
+                    String cSource = urlForPrompt(c.sourceUrl, maskSecrets);
+                    if (maskDomains) {
+                        cUrl = maskBucket(maskText(cUrl, hostMap), c.bucketOrAccount, bucketMap);
+                        cSource = maskBucket(maskText(cSource, hostMap), c.bucketOrAccount, bucketMap);
+                    }
                     sb.append(String.format("| %s | %s | %s | %s | %s | %s | %d |\n",
                             c.provider.name(), cBucket, cUrl, cSource, c.sourceType, c.accessStatus, c.accessStatusCode));
                 }
@@ -196,7 +204,7 @@ public class AiAnalyzer {
                 sb.append("|---|---|---|---|---|---|---|\n");
                 for (Secret s : secrets) {
                     String sHost = maskDomains ? maskText(s.host, hostMap) : s.host;
-                    String sUrl = maskDomains ? maskText(s.url, hostMap) : s.url;
+                    String sUrl = urlForPrompt(s.url, maskSecrets);
                     String sVal = maskSecrets ? s.value : s.fullValue;
                     if (maskDomains) {
                         sVal = maskText(sVal, hostMap);
@@ -217,6 +225,37 @@ public class AiAnalyzer {
     /**
      * Gathers all unique hosts from all data sources to build an OpSec host mapping dictionary.
      */
+    /** With secret masking on, query strings (which often carry tokens) are left out. */
+    private static String urlForPrompt(String url, boolean maskSecrets) {
+        return maskSecrets ? GraphQLExtractor.withoutQuery(url) : url;
+    }
+
+    private static String lower(String s) {
+        return s == null ? "" : s.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Bucket/account names get their own placeholders (bucket-N) instead of joining the host
+     * map: as plain words they would also replace unrelated paths such as /assets/.
+     */
+    Map<String, String> buildBucketMap() {
+        Set<String> names = new TreeSet<>();
+        if (cloudSupplier != null && cloudSupplier.get() != null)
+            for (CloudAsset c : cloudSupplier.get()) if (!lower(c.bucketOrAccount).isEmpty()) names.add(lower(c.bucketOrAccount));
+        Map<String, String> map = new LinkedHashMap<>();
+        int n = 1;
+        for (String name : names) map.put(name, "bucket-" + n++);
+        return map;
+    }
+
+    /** Replaces the asset's own bucket name inside its URL (path-style or virtual-host label). */
+    private static String maskBucket(String text, String bucket, Map<String, String> bucketMap) {
+        String placeholder = bucketMap.get(lower(bucket));
+        if (text == null || placeholder == null) return text;
+        return Pattern.compile("(?<![\\w-])" + Pattern.quote(bucket.trim()) + "(?![\\w-])", Pattern.CASE_INSENSITIVE)
+            .matcher(text).replaceAll(java.util.regex.Matcher.quoteReplacement(placeholder));
+    }
+
     /** Real host -> placeholder mapping used by the last {@link #buildUserPrompt} call (empty if not masked). */
     public Map<String, String> getLastHostMap() {
         return lastHostMap;
@@ -226,56 +265,29 @@ public class AiAnalyzer {
         return buildOpSecHostMap(true, true, true, true, true, true);
     }
 
+    /**
+     * The include flags are ignored on purpose: a host known from any panel can appear in the
+     * free text (secret context, CVE text) of a section that is sent, so all of them are mapped.
+     */
     public Map<String, String> buildOpSecHostMap(boolean includeEndpoints, boolean includeTech, boolean includeSecrets,
                                                  boolean includeCors, boolean includeCloud, boolean includeGraphql) {
         Set<String> uniqueHosts = new HashSet<>();
-
-        if (includeEndpoints && endpointSupplier != null && endpointSupplier.get() != null) {
-            for (Endpoint e : endpointSupplier.get()) {
-                if (e.host != null && !e.host.trim().isEmpty()) {
-                    uniqueHosts.add(e.host.trim().toLowerCase());
-                }
-            }
-        }
-        if (includeTech && techSupplier != null && techSupplier.get() != null) {
-            for (Technology t : techSupplier.get()) {
-                if (t.host != null && !t.host.trim().isEmpty()) {
-                    uniqueHosts.add(t.host.trim().toLowerCase());
-                }
-            }
-        }
-        if (includeSecrets && secretSupplier != null && secretSupplier.get() != null) {
-            for (Secret s : secretSupplier.get()) {
-                if (s.host != null && !s.host.trim().isEmpty()) {
-                    uniqueHosts.add(s.host.trim().toLowerCase());
-                }
-            }
-        }
-        if (includeCors && corsSupplier != null && corsSupplier.get() != null) {
-            for (CorsFinding c : corsSupplier.get()) {
-                if (c.host != null && !c.host.trim().isEmpty()) {
-                    uniqueHosts.add(c.host.trim().toLowerCase());
-                }
-            }
-        }
-        if (includeGraphql && graphqlSupplier != null && graphqlSupplier.get() != null) {
-            for (GraphQLEndpoint g : graphqlSupplier.get()) {
-                if (g.host != null && !g.host.trim().isEmpty()) {
-                    uniqueHosts.add(g.host.trim().toLowerCase());
-                }
-            }
-        }
-        if (includeCloud && cloudSupplier != null && cloudSupplier.get() != null) {
-            for (CloudAsset c : cloudSupplier.get()) {
-                if (c.bucketOrAccount != null && !c.bucketOrAccount.trim().isEmpty()) {
-                    uniqueHosts.add(c.bucketOrAccount.trim().toLowerCase());
-                }
-                String h = extractHost(c.url);
-                if (h != null) uniqueHosts.add(h);
-                String sh = extractHost(c.sourceUrl);
-                if (sh != null) uniqueHosts.add(sh);
-            }
-        }
+        java.util.function.Consumer<String> add = h -> {
+            String n = ReportGenerator.normalizeHost(h);
+            if (!n.isEmpty()) uniqueHosts.add(n);
+        };
+        if (endpointSupplier != null && endpointSupplier.get() != null)
+            for (Endpoint e : endpointSupplier.get()) add.accept(e.host);
+        if (techSupplier != null && techSupplier.get() != null)
+            for (Technology t : techSupplier.get()) add.accept(t.host);
+        if (secretSupplier != null && secretSupplier.get() != null)
+            for (Secret x : secretSupplier.get()) { add.accept(x.host); add.accept(x.url); }
+        if (corsSupplier != null && corsSupplier.get() != null)
+            for (CorsFinding c : corsSupplier.get()) { add.accept(c.host); add.accept(c.url); }
+        if (graphqlSupplier != null && graphqlSupplier.get() != null)
+            for (GraphQLEndpoint g : graphqlSupplier.get()) { add.accept(g.host); add.accept(g.url); }
+        if (cloudSupplier != null && cloudSupplier.get() != null)
+            for (CloudAsset c : cloudSupplier.get()) { add.accept(c.url); add.accept(c.sourceUrl); }
 
         Map<String, String> hostMap = new HashMap<>();
         int ipCounter = 1;
@@ -314,7 +326,10 @@ public class AiAnalyzer {
      * so a replacement value is never matched again by another key.
      */
     public String maskText(String text, Map<String, String> hostMap) {
-        return replaceInOnePass(text, hostMap, "", "");
+        // Not inside a longer token on the right; on the left, unmapped subdomain labels
+        // (e.g. "internal-admin." before a mapped "bank.example") are absorbed into the
+        // placeholder so they do not leak. The lazy prefix lets a mapped longer host win.
+        return replaceInOnePass(text, hostMap, "(?<![\\w.-])(?:[a-z0-9-]*[a-z][a-z0-9-]*\\.)*?", "(?![\\w-])");
     }
 
     /**
@@ -326,7 +341,7 @@ public class AiAnalyzer {
         Map<String, String> reverse = new HashMap<>();
         hostMap.forEach((real, masked) -> reverse.put(masked, real));
         // Placeholders are whole tokens: "target-1.local" must not match inside "target-11.local".
-        return replaceInOnePass(text, reverse, "(?<![\\w.-])", "(?![\\w-]|\\.\\w)");
+        return replaceInOnePass(text, reverse, "(?<![\\w-])", "(?![\\w-])");
     }
 
     private String replaceInOnePass(String text, Map<String, String> map, String before, String after) {
@@ -335,7 +350,7 @@ public class AiAnalyzer {
         }
         List<String> keys = new ArrayList<>(map.keySet());
         keys.sort((a, b) -> Integer.compare(b.length(), a.length()));
-        StringBuilder alternation = new StringBuilder(before).append("(?:");
+        StringBuilder alternation = new StringBuilder(before).append("(");
         for (int i = 0; i < keys.size(); i++) {
             if (i > 0) alternation.append('|');
             alternation.append(Pattern.quote(keys.get(i)));
@@ -352,7 +367,7 @@ public class AiAnalyzer {
         java.util.regex.Matcher m = p.matcher(text);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
-            String replacement = lower.getOrDefault(m.group().toLowerCase(Locale.ROOT), m.group());
+            String replacement = lower.getOrDefault(m.group(1).toLowerCase(Locale.ROOT), m.group());
             m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(replacement));
         }
         m.appendTail(out);
@@ -371,32 +386,6 @@ public class AiAnalyzer {
         return all;
     }
 
-    private String extractHost(String urlStr) {
-        if (urlStr == null || urlStr.trim().isEmpty()) return null;
-        try {
-            String host = urlStr;
-            int doubleSlash = host.indexOf("://");
-            if (doubleSlash != -1) {
-                host = host.substring(doubleSlash + 3);
-            }
-            int slash = host.indexOf("/");
-            if (slash != -1) {
-                host = host.substring(0, slash);
-            }
-            int colon = host.indexOf(":");
-            if (colon != -1) {
-                host = host.substring(0, colon);
-            }
-            int question = host.indexOf("?");
-            if (question != -1) {
-                host = host.substring(0, question);
-            }
-            host = host.trim().toLowerCase();
-            return host.isEmpty() ? null : host;
-        } catch (Exception e) {
-            return null;
-        }
-    }
 
     private boolean isIpAddress(String host) {
         if (host == null) return false;

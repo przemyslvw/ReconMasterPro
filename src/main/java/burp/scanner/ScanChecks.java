@@ -82,9 +82,15 @@ public final class ScanChecks {
         return (secure ? "https://" : "http://") + host + (defaultPort ? "" : ":" + port) + "/";
     }
 
-    /** One issue per name and location; Burp keeps the first. */
+    /**
+     * Duplicate only when name, location and detail match. The detail names the specific
+     * secret (redacted), bucket or CVE list, so a second secret of the same type on a page
+     * or a second bucket on a host is kept as its own issue.
+     */
     static ConsolidationAction consolidate(AuditIssue existing, AuditIssue incoming) {
-        return existing.name().equals(incoming.name()) && existing.baseUrl().equals(incoming.baseUrl())
+        return existing.name().equals(incoming.name())
+                && existing.baseUrl().equals(incoming.baseUrl())
+                && java.util.Objects.equals(existing.detail(), incoming.detail())
             ? ConsolidationAction.KEEP_EXISTING
             : ConsolidationAction.KEEP_BOTH;
     }
@@ -130,9 +136,12 @@ public final class ScanChecks {
             if (rr.response().body().length() > AbstractReconHandler.MAX_BODY_BYTES) {
                 return AuditResult.auditResult(issues);
             }
-            String body = rr.response().bodyToString();
+            // Binary bodies (images, archives) are not run through text regexes; header- and
+            // cookie-based technology detection still applies to them.
+            boolean textual = SecretsScanner.isTextualContent(contentType(headers));
+            String body = textual ? rr.response().bodyToString() : "";
 
-            if (SecretsScanner.isTextualContent(contentType(headers))) {
+            if (textual) {
                 for (Secret s : secrets.scan(host, url, body, null)) {
                     issues.add(toIssue(IssueSpec.secret(s), resource, rr));
                 }
@@ -144,8 +153,17 @@ public final class ScanChecks {
                 if (!t.cves.isEmpty()) issues.add(toIssue(IssueSpec.vulnerableComponent(t), hostRoot, rr));
             }
 
-            for (CloudAsset a : CloudAssetDetector.scan(body, url, "body")) {
-                issues.add(toIssue(IssueSpec.cloudAsset(a), hostRoot, rr));
+            List<CloudAsset> assets = new ArrayList<>();
+            for (HttpHeader h : headers) {   // storage is often referenced only in CSP/Link/Location
+                String n = h.name().toLowerCase(java.util.Locale.ROOT);
+                if (n.startsWith("content-security-policy") || n.equals("link") || n.equals("location")) {
+                    assets.addAll(CloudAssetDetector.scan(h.value(), url, "header-" + n));
+                }
+            }
+            if (textual) assets.addAll(CloudAssetDetector.scan(body, url, "body"));
+            java.util.Set<String> seenAssets = new java.util.HashSet<>();
+            for (CloudAsset a : assets) {
+                if (seenAssets.add(a.deduplicationKey())) issues.add(toIssue(IssueSpec.cloudAsset(a), hostRoot, rr));
             }
             return AuditResult.auditResult(issues);
         }

@@ -135,19 +135,40 @@ public class EndpointsPanel extends JPanel {
         );
     }
 
+    /**
+     * Adds an endpoint. When a path first seen only as a link (status unknown) is later
+     * requested, its row is replaced by the observed one instead of being duplicated.
+     */
     public void addEndpoint(Endpoint ep) {
         SwingUtilities.invokeLater(() -> {
-            synchronized (endpoints) {
-                endpoints.add(ep);
-            }
-            model.addRow(new Object[]{
+            Object[] row = {
                 ep.riskScore,
                 ep.method,
                 ep.host,
                 ep.path,
                 ep.patternGroup,
-                ep.statusCode
-            });
+                ep.statusCode >= 0 ? (Object) ep.statusCode : "linked"
+            };
+            int existing = -1;
+            synchronized (endpoints) {
+                if (ep.statusCode >= 0) {
+                    for (int i = 0; i < endpoints.size(); i++) {
+                        Endpoint e = endpoints.get(i);
+                        if (e.statusCode < 0 && e.method.equals(ep.method)
+                                && e.path.equals(ep.path) && java.util.Objects.equals(e.host, ep.host)) {
+                            existing = i;
+                            break;
+                        }
+                    }
+                }
+                if (existing >= 0) endpoints.set(existing, ep);
+                else endpoints.add(ep);
+            }
+            if (existing >= 0 && existing < model.getRowCount()) {
+                for (int c = 0; c < row.length; c++) model.setValueAt(row[c], existing, c);
+            } else {
+                model.addRow(row);
+            }
         });
     }
 

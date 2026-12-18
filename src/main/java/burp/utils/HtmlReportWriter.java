@@ -146,7 +146,7 @@ public class HtmlReportWriter {
                         ['Host','Method','Path','Pattern','Risk','Status'],
                         d.endpoints.map(e => [
                             esc(e.host), esc(e.method), esc(e.path),
-                            esc(e.patternGroup), e.riskScore, e.statusCode
+                            esc(e.patternGroup), e.riskScore, (e.statusCode >= 0 ? e.statusCode : 'linked')
                         ])
                     ); break;
 

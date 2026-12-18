@@ -97,13 +97,29 @@ public abstract class AbstractReconHandler implements HttpHandler {
     protected static Supplier<HttpRequestResponse> lazyTempCopy(HttpRequest request, HttpResponse response) {
         return new Supplier<>() {
             private HttpRequestResponse value;
+            private boolean done;
 
             @Override
             public synchronized HttpRequestResponse get() {
-                if (value == null) value = toTempFile(HttpRequestResponse.httpRequestResponse(request, response));
+                if (!done) {
+                    value = persist(request, response);
+                    done = true;
+                }
                 return value;
             }
         };
+    }
+
+    /**
+     * Disk-backed copy of a request/response pair, or null when it cannot be built (outside
+     * Burp the Montoya factories are unavailable; a finding is still reported without it).
+     */
+    protected static HttpRequestResponse persist(HttpRequest request, HttpResponse response) {
+        try {
+            return toTempFile(HttpRequestResponse.httpRequestResponse(request, response));
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
     }
 
     protected static HttpRequestResponse toTempFile(HttpRequestResponse rr) {

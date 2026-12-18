@@ -63,7 +63,21 @@ class ReportGeneratorFilterTest {
     @Test
     void normalizeHostHandlesPortsUserinfoAndTrailingDot() {
         assertEquals("a.pl", ReportGenerator.normalizeHost("https://user@A.pl.:8443/x"));
-        assertEquals("[::1]", ReportGenerator.normalizeHost("http://[::1]:8080/"));
+        assertEquals("::1", ReportGenerator.normalizeHost("http://[::1]:8080/"));
         assertFalse(ReportGenerator.matchesTarget("evil-a.pl", "a.pl"));
+    }
+
+    @Test
+    void bareIpv6AndPortedHostsNormalise() {
+        assertEquals("::1", ReportGenerator.normalizeHost("::1"));
+        assertEquals("2001:db8::1", ReportGenerator.normalizeHost("2001:db8::1"));
+        assertEquals("localhost", ReportGenerator.normalizeHost("localhost:8080"));
+    }
+
+    @Test
+    void unparseableTargetIsRejectedInsteadOfExportingAllHosts() {
+        for (String bad : new String[]{"https://", ":8080", ".", "[]"}) {
+            assertThrows(IllegalArgumentException.class, () -> generator.snapshot(bad), bad);
+        }
     }
 }
