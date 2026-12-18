@@ -295,7 +295,7 @@ public class SecretsScanner extends AbstractReconHandler {
         return raw;
     }
 
-    private boolean isTextualContent(String contentType) {
+    public static boolean isTextualContent(String contentType) {
         return contentType.contains("text") ||
                contentType.contains("javascript") ||
                contentType.contains("json") ||

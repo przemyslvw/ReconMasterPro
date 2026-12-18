@@ -82,7 +82,32 @@ public class TechStackFingerprinter extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
+    /**
+     * Detection with session de-duplication, for the panel: each technology once per host,
+     * again only when a version first appears.
+     */
     public List<Technology> detect(String host, List<String> headers,
+                            String body, List<String> cookieNames) {
+        List<Technology> result = new ArrayList<>();
+        for (Technology tech : detectAll(host, headers, body, cookieNames)) {
+            String key = tech.host + "|" + tech.name;
+            boolean hasVersion = tech.version != null && !tech.version.isBlank();
+            Boolean previous = reported.putIfAbsent(key, hasVersion);
+            boolean isNew = previous == null;
+            boolean versionUpgrade = !isNew && !previous && hasVersion
+                && reported.replace(key, false, true);
+            if (isNew || versionUpgrade) result.add(tech);
+        }
+        return result;
+    }
+
+    /**
+     * Stateless detection of every technology in one message (used by the Burp Scanner
+     * check, which must not consume the panel's de-duplication state). CVEs are attached
+     * only for a known version: matching every CVE of a product against an unknown
+     * version produced false CRITICAL findings.
+     */
+    public List<Technology> detectAll(String host, List<String> headers,
                             String body, List<String> cookieNames) {
         Map<String, Technology> found = new LinkedHashMap<>();
 
@@ -133,21 +158,11 @@ public class TechStackFingerprinter extends AbstractReconHandler {
             }
         }
 
-        // Report new technologies, and re-report a versionless one when its version appears.
-        // CVEs are attached only for a known version: matching every CVE of a product
-        // against an unknown version produced false CRITICAL findings.
         List<Technology> result = new ArrayList<>();
         for (Technology tech : found.values()) {
-            String key = tech.host + "|" + tech.name;
             boolean hasVersion = tech.version != null && !tech.version.isBlank();
-            Boolean previous = reported.putIfAbsent(key, hasVersion);
-            boolean isNew = previous == null;
-            boolean versionUpgrade = !isNew && !previous && hasVersion
-                && reported.replace(key, false, true);
-            if (isNew || versionUpgrade) {
-                tech.cves = hasVersion ? cveDb.query(tech.name, tech.version) : new ArrayList<>();
-                result.add(tech);
-            }
+            tech.cves = hasVersion ? cveDb.query(tech.name, tech.version) : new ArrayList<>();
+            result.add(tech);
         }
         return result;
     }
@@ -166,7 +181,7 @@ public class TechStackFingerprinter extends AbstractReconHandler {
         return existing;
     }
 
-    private List<String> extractCookieNames(List<String> headers) {
+    public static List<String> extractCookieNames(List<String> headers) {
         List<String> names = new ArrayList<>();
         for (String header : headers) {
             if (header.toLowerCase().startsWith("set-cookie:")) {

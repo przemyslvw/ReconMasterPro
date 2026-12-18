@@ -78,7 +78,8 @@ public class SettingsPanel extends JPanel implements burp.api.montoya.ui.setting
         scanGroup.setBorder(new TitledBorder("Scanning"));
 
         activeScanCheck = new JCheckBox(
-            "Enable active endpoint probing", settings.isActiveScanEnabled());
+            "Active checks in Burp Scanner (Professional): CORS origin probes, GraphQL introspection",
+            settings.isActiveScanEnabled());
         scanGroup.add(activeScanCheck, wideConstraints());
         scanGroup.add(new JLabel(
             "<html><small style='color:#888'>Warning: sends additional HTTP requests" +

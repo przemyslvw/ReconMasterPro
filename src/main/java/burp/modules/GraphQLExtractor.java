@@ -48,6 +48,12 @@ public class GraphQLExtractor extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
+    /** Standard introspection query body, shared with the Burp Scanner check. */
+    public static final String INTROSPECTION_QUERY =
+        "{\"query\":\"{__schema{queryType{name}mutationType{name}" +
+        "subscriptionType{name}types{kind name description fields{name description " +
+        "type{kind name ofType{kind name ofType{kind name ofType{kind name}}}}}}}}\"}";
+
     /** Forgets discovered endpoints so they show up again after the panel is cleared. */
     public void reset() {
         discovered.clear();
@@ -133,10 +139,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
     public void runIntrospection(GraphQLEndpoint endpoint) {
         submitUserAction(() -> {
             try {
-                String introspectionQuery =
-                    "{\"query\":\"{__schema{queryType{name}mutationType{name}" +
-                    "subscriptionType{name}types{kind name description fields{name description " +
-                    "type{kind name ofType{kind name ofType{kind name ofType{kind name}}}}}}}}\"}";
+                String introspectionQuery = INTROSPECTION_QUERY;
 
                 // buduj żądanie HTTP
                 // httpRequestFromUrl keeps the port and uses "/" for an empty path. The query of a
@@ -174,7 +177,7 @@ public class GraphQLExtractor extends AbstractReconHandler {
     }
 
 
-    static String withoutQuery(String url) {
+    public static String withoutQuery(String url) {
         if (url == null) return "";
         int cut = url.length();
         int q = url.indexOf('?');
