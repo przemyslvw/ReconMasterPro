@@ -30,11 +30,20 @@ import java.util.concurrent.Executors;
  */
 public class AiClient {
 
+    /** Cloud providers answer in seconds; a longer wait means something is wrong. */
     static final long REQUEST_TIMEOUT_MILLIS = 90_000;
+    /**
+     * A local model on CPU can need minutes for one answer. The data stays on the user's
+     * machine or network, so a long wait costs nothing but time.
+     */
+    static final long LOCAL_REQUEST_TIMEOUT_MILLIS = 600_000;
+    /** Caps the answer length of local models, which otherwise may generate until the context is full. */
+    static final int LOCAL_MAX_TOKENS = 2048;
 
     /** Minimal HTTP POST abstraction: Burp's stack in production, a local stub server in tests. */
     public interface HttpTransport {
-        Response post(String url, String body, Map<String, String> headers) throws IOException;
+        /** Status code 0 means no HTTP response arrived (timeout, refused or dropped connection). */
+        Response post(String url, String body, Map<String, String> headers, long timeoutMillis) throws IOException;
 
         record Response(int statusCode, String body) {}
     }
@@ -160,7 +169,7 @@ public class AiClient {
         String requestBody = new Gson().toJson(requestJson);
         Map<String, String> headers = new HashMap<>();
         headers.put("x-goog-api-key", key.trim());
-        String responseBody = sendPostRequest(url, requestBody, headers);
+        String responseBody = sendPostRequest(url, requestBody, headers, REQUEST_TIMEOUT_MILLIS);
 
         JsonObject responseJson = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonArray candidates = responseJson.getAsJsonArray("candidates");
@@ -207,7 +216,7 @@ public class AiClient {
         Map<String, String> headers = new HashMap<>();
         headers.put("Authorization", "Bearer " + key);
 
-        String responseBody = sendPostRequest(url, requestBody, headers);
+        String responseBody = sendPostRequest(url, requestBody, headers, REQUEST_TIMEOUT_MILLIS);
 
         JsonObject responseJson = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonArray choices = responseJson.getAsJsonArray("choices");
@@ -237,6 +246,7 @@ public class AiClient {
 
         JsonObject requestJson = new JsonObject();
         requestJson.addProperty("model", settings.getAiModel());
+        requestJson.addProperty("max_tokens", LOCAL_MAX_TOKENS);
 
         JsonArray messages = new JsonArray();
         if (systemPrompt != null && !systemPrompt.isEmpty()) {
@@ -252,7 +262,7 @@ public class AiClient {
         requestJson.add("messages", messages);
 
         String requestBody = new Gson().toJson(requestJson);
-        String responseBody = sendPostRequest(localUrl, requestBody, null);
+        String responseBody = sendPostRequest(localUrl, requestBody, null, LOCAL_REQUEST_TIMEOUT_MILLIS);
 
         JsonObject responseJson = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonArray choices = responseJson.getAsJsonArray("choices");
@@ -264,16 +274,25 @@ public class AiClient {
         if (message == null || !message.has("content")) {
             throw new IOException("No content in Local API response choice");
         }
-        return message.get("content").getAsString();
+        String content = message.get("content").getAsString();
+        if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()
+                && "length".equals(choice.get("finish_reason").getAsString())) {
+            content += "\n\n[Answer cut at " + LOCAL_MAX_TOKENS + " tokens by the response limit.]";
+        }
+        return content;
     }
 
-    private String sendPostRequest(String url, String requestBody, Map<String, String> headers) throws Exception {
+    private String sendPostRequest(String url, String requestBody, Map<String, String> headers,
+                                   long timeoutMillis) throws Exception {
         Map<String, String> allHeaders = new HashMap<>();
         allHeaders.put("Content-Type", "application/json");
         if (headers != null) allHeaders.putAll(headers);
 
-        HttpTransport.Response response = transport.post(url, requestBody, allHeaders);
+        HttpTransport.Response response = transport.post(url, requestBody, allHeaders, timeoutMillis);
         int statusCode = response.statusCode();
+        if (statusCode == 0) {
+            throw new IOException(noResponseMessage(url, timeoutMillis));
+        }
         String responseBody = response.body() != null ? response.body() : "";
 
         if (statusCode < 200 || statusCode >= 300) {
@@ -296,6 +315,20 @@ public class AiClient {
         return responseBody;
     }
 
+    /** Burp reports a missing response as status 0; say what that means instead of "HTTP Error 0". */
+    static String noResponseMessage(String url, long timeoutMillis) {
+        String endpoint;
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            endpoint = uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
+        } catch (IllegalArgumentException e) {
+            endpoint = "the AI endpoint";
+        }
+        return "No response from " + endpoint + " within " + (timeoutMillis / 1000) + " s. "
+            + "The server did not answer in time, refused the connection or is not running. "
+            + "Check the URL in Settings and that the server is reachable from Burp.";
+    }
+
     private void logError(String message, Throwable t) {
         String line = "[AiClient] " + message + (t != null ? ": " + t.getMessage() : "");
         if (ReconMasterPro.api != null) {
@@ -308,7 +341,8 @@ public class AiClient {
     /** Production transport: Burp's HTTP stack with upstream TLS verification. */
     static final class BurpHttpTransport implements HttpTransport {
         @Override
-        public Response post(String url, String body, Map<String, String> headers) throws IOException {
+        public Response post(String url, String body, Map<String, String> headers, long timeoutMillis)
+                throws IOException {
             MontoyaApi api = ReconMasterPro.api;
             if (api == null) throw new IOException("Burp API not initialised");
 
@@ -320,11 +354,11 @@ public class AiClient {
             }
             RequestOptions options = RequestOptions.requestOptions()
                 .withUpstreamTLSVerification()
-                .withResponseTimeout(REQUEST_TIMEOUT_MILLIS);
+                .withResponseTimeout(timeoutMillis);
 
             HttpRequestResponse rr = api.http().sendRequest(request, options);
             if (rr == null || rr.response() == null) {
-                throw new IOException("No response from " + request.httpService().host());
+                return new Response(0, "");   // reported by sendPostRequest as "no response"
             }
             byte[] bytes = rr.response().body().getBytes();
             return new Response(rr.response().statusCode(), new String(bytes, StandardCharsets.UTF_8));
