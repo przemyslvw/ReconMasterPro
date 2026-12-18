@@ -106,6 +106,11 @@ public class AiAssistantPanel extends JPanel {
         leftPanel.add(opsecInfoPanel);
         leftPanel.add(Box.createVerticalStrut(10));
         leftPanel.add(runBtn);
+        leftPanel.add(Box.createVerticalStrut(6));
+        JButton settingsBtn = new JButton("Provider & API key settings...");
+        settingsBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
+        settingsBtn.addActionListener(e -> openBurpSettings());
+        leftPanel.add(settingsBtn);
         leftPanel.add(Box.createVerticalGlue());
 
         JScrollPane leftScroll = new JScrollPane(leftPanel);
@@ -171,6 +176,15 @@ public class AiAssistantPanel extends JPanel {
 
     public void shutdown() {
         aiClient.shutdown();
+    }
+
+    private void openBurpSettings() {
+        try {
+            if (burp.ReconMasterPro.api != null) burp.ReconMasterPro.api.userInterface().openSettingsWindow();
+        } catch (Throwable t) {   // older Burp: settings are in the ReconMaster "Settings" sub-tab
+            JOptionPane.showMessageDialog(this,
+                "Open the Settings sub-tab of ReconMaster Pro.", "Settings", JOptionPane.INFORMATION_MESSAGE);
+        }
     }
 
     public void refreshSettings() {

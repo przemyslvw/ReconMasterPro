@@ -108,6 +108,7 @@ public class GraphQLPanel extends JPanel {
             synchronized (endpoints) {
                 endpoints.clear();
             }
+            if (extractor != null) extractor.reset();
             schemas.clear();
             tableModel.setRowCount(0);
             treeRoot.removeAllChildren();
@@ -170,7 +171,8 @@ public class GraphQLPanel extends JPanel {
             for (int i = 0; i < endpoints.size(); i++) {
                 if (endpoints.get(i) == ep) {
                     tableModel.setValueAt(ep.introspectionEnabled ? "YES" : "NO", i, 3);
-                    tableModel.setValueAt(ep.schemaLoaded ? "loaded" : "disabled", i, 4);
+                    tableModel.setValueAt(ep.schemaLoaded ? "loaded"
+                        : schema.parseError != null ? "parse error" : "disabled", i, 4);
                     break;
                 }
             }
@@ -187,7 +189,9 @@ public class GraphQLPanel extends JPanel {
                 }
             }
 
-            if (!ep.introspectionEnabled) {
+            if (schema.parseError != null && schema.types.isEmpty()) {
+                statusLabel.setText("Schema parse failed - see the extension's error log (" + ep.host + ")");
+            } else if (!ep.introspectionEnabled) {
                 statusLabel.setText("Introspection disabled on " + ep.host);
             } else if (ep.schemaLoaded) {
                 statusLabel.setText("Schema loaded — " + schema.types.size() + " types");

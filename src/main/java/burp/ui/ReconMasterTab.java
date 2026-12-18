@@ -18,7 +18,7 @@ public class ReconMasterTab extends JTabbedPane {
         addTab("Cloud Assets", cloudAssetsPanel);
         addTab("Report", reportPanel);
         addTab("AI Assistant", aiAssistantPanel);
-        addTab("Settings", settingsPanel);
+        if (settingsPanel != null) addTab("Settings", settingsPanel);   // fallback only
         addTab("About", aboutPanel);
     }
 }

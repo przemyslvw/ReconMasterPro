@@ -23,7 +23,7 @@ public class SecretsPanel extends JPanel {
 
     private final DefaultTableModel model;
     private final List<Secret> secrets = new ArrayList<>();
-    private final JTextArea contextArea;
+    private final burp.ui.utils.ReadOnlyTextView contextArea;
     private HttpRequestResponse currentlySelectedMessage;
     private final HttpRequestEditor requestEditor;
     private final HttpResponseEditor responseEditor;
@@ -69,18 +69,14 @@ public class SecretsPanel extends JPanel {
         );
 
         // panel dolny — kontekst + pełna wartość po kliknięciu
-        contextArea = new JTextArea(6, 60);
-        contextArea.setEditable(false);
-        contextArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-        contextArea.setLineWrap(true);
-        contextArea.setWrapStyleWord(false);
+        contextArea = new burp.ui.utils.ReadOnlyTextView(api, "");
 
         // Native Burp Message Editors
         requestEditor = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         responseEditor = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
 
         JTabbedPane detailTabs = new JTabbedPane();
-        detailTabs.addTab("Details", new JScrollPane(contextArea));
+        detailTabs.addTab("Details", contextArea.component());
         detailTabs.addTab("Request", requestEditor.uiComponent());
         detailTabs.addTab("Response", responseEditor.uiComponent());
 
@@ -117,11 +113,7 @@ public class SecretsPanel extends JPanel {
         JTextField filterField = new JTextField(20);
         filterField.putClientProperty("JTextField.placeholderText", "Filter by type or host...");
 
-        filterField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { filter(table, filterField.getText()); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { filter(table, filterField.getText()); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {}
-        });
+        burp.ui.utils.FilterSupport.onTextChanged(filterField, () -> filter(table, filterField.getText()));
 
         JButton exportBtn = new JButton("Export CSV");
         exportBtn.addActionListener(e -> exportCsv());
@@ -178,13 +170,12 @@ public class SecretsPanel extends JPanel {
             "URL:       " + s.url + "\n\n" +
             "Context:\n" + s.context
         );
-        contextArea.setCaretPosition(0);
     }
 
     private void filter(JTable table, String text) {
         TableRowSorter<?> sorter = (TableRowSorter<?>) table.getRowSorter();
         sorter.setRowFilter(text.isEmpty() ? null
-            : RowFilter.regexFilter("(?i)" + text, 0, 1, 5, 6));
+            : burp.ui.utils.FilterSupport.caseInsensitive(text, 0, 1, 5, 6));
     }
 
     private void exportCsv() {

@@ -48,6 +48,11 @@ public class GraphQLExtractor extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
+    /** Forgets discovered endpoints so they show up again after the panel is cleared. */
+    public void reset() {
+        discovered.clear();
+    }
+
     private void processRequest(HttpRequestToBeSent request) {
         try {
             String host = request.httpService().host();
@@ -102,8 +107,8 @@ public class GraphQLExtractor extends AbstractReconHandler {
 
                     ep.introspectionEnabled = true;
                     GraphQLSchemaParser.ParsedSchema schema = GraphQLSchemaParser.parse(body);
-                    if (!schema.types.isEmpty()) {
-                        ep.schemaLoaded = true;
+                    if (!schema.types.isEmpty()) ep.schemaLoaded = true;
+                    if (!schema.types.isEmpty() || schema.parseError != null) {
                         onSchemaReady.accept(ep, schema);
                     }
                     return;
@@ -152,8 +157,8 @@ public class GraphQLExtractor extends AbstractReconHandler {
                     endpoint.introspectionEnabled = true;
                     GraphQLSchemaParser.ParsedSchema schema =
                         GraphQLSchemaParser.parse(responseBody);
-                    if (!schema.types.isEmpty()) {
-                        endpoint.schemaLoaded = true;
+                    if (!schema.types.isEmpty()) endpoint.schemaLoaded = true;
+                    if (!schema.types.isEmpty() || schema.parseError != null) {
                         onSchemaReady.accept(endpoint, schema);
                     }
                 } else {

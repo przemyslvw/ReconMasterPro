@@ -65,7 +65,7 @@ Enable **Mask Secrets** and **Mask Domains** in Settings to anonymize sensitive 
 3. Select extension type **Java** and choose the shaded JAR: `target/reconmaster-pro-1.0.2-jar-with-dependencies.jar`
 
 ## Configuration
-Go to the **ReconMaster Pro** tab and open **Settings**:
+Open Burp's **Settings** window and search for **ReconMaster** (or click **Provider & API key settings...** in the AI Assistant tab):
 
 | Setting | Default | Description |
 |---------|---------|-------------|

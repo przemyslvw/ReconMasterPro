@@ -14,6 +14,8 @@ public class GraphQLSchemaParser {
         public String mutationTypeName;
         public String subscriptionTypeName;
         public List<GraphQLType> types = new ArrayList<>();
+        /** Why parsing failed, or null. Distinguishes "broken response" from "no types". */
+        public String parseError;
 
         public GraphQLType getType(String name) {
             return types.stream().filter(t -> t.name.equals(name)).findFirst().orElse(null);
@@ -58,7 +60,12 @@ public class GraphQLSchemaParser {
             }
 
         } catch (Exception e) {
-            // malformed JSON lub nieoczekiwana struktura — zwracamy pusty schemat
+            // Malformed JSON or unexpected structure: keep what was parsed, but say why.
+            result.parseError = e.getClass().getSimpleName() + ": " + e.getMessage();
+            if (burp.ReconMasterPro.api != null) {
+                burp.ReconMasterPro.api.logging().logToError(
+                    "[GraphQL] Schema parse failed: " + result.parseError);
+            }
         }
         return result;
     }

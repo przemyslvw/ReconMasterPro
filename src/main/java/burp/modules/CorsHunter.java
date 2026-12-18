@@ -67,6 +67,11 @@ public class CorsHunter extends AbstractReconHandler {
         return ResponseReceivedAction.continueWith(responseReceived);
     }
 
+    /** Forgets probed URLs so a cleared panel can be repopulated by probing again. */
+    public void reset() {
+        probedUrls.clear();
+    }
+
     public void probe(String host, String url, String method) {
         String key = method + "|" + url;
         if (!probedUrls.add(key)) return;

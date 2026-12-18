@@ -17,7 +17,7 @@ public class TechStackPanel extends JPanel {
 
     private final DefaultTableModel model;
     private final List<Technology> technologies = new ArrayList<>();
-    private final JTextArea cveDetail;
+    private final burp.ui.utils.ReadOnlyTextView cveDetail;
 
     public TechStackPanel(MontoyaApi api) {
         super(new BorderLayout());
@@ -68,9 +68,7 @@ public class TechStackPanel extends JPanel {
         );
 
         // panel szczegółów CVE — pojawia się po kliknięciu wiersza
-        cveDetail = new JTextArea(5, 40);
-        cveDetail.setEditable(false);
-        cveDetail.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        cveDetail = new burp.ui.utils.ReadOnlyTextView(api, "");
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
@@ -90,7 +88,7 @@ public class TechStackPanel extends JPanel {
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
             new JScrollPane(table),
-            new JScrollPane(cveDetail));
+            cveDetail.component());
         split.setResizeWeight(0.75);
 
         add(toolbar, BorderLayout.NORTH);
@@ -152,7 +150,6 @@ public class TechStackPanel extends JPanel {
               .append(cve.description).append("\n\n");
         }
         cveDetail.setText(sb.toString().trim());
-        cveDetail.setCaretPosition(0);
     }
 
     // koloruje wiersze wg severity
