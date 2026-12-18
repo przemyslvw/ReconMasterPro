@@ -36,4 +36,11 @@ class AiAssistantPanelLoopbackTest {
         assertNotEquals(on, AiAssistantPanel.consentKey(burp.utils.AiProvider.GOOGLE, "g", true, false));
         assertNotEquals(on, AiAssistantPanel.consentKey(burp.utils.AiProvider.DEEPSEEK, "g", true, true));
     }
+
+    @Test
+    void unavailableBurpAiIsReportedBeforeAnyConsent() {
+        assertNotNull(AiAssistantPanel.providerUnavailableReason(burp.utils.AiProvider.BURP_AI, false));
+        assertNull(AiAssistantPanel.providerUnavailableReason(burp.utils.AiProvider.BURP_AI, true));
+        assertNull(AiAssistantPanel.providerUnavailableReason(burp.utils.AiProvider.GOOGLE, false));
+    }
 }

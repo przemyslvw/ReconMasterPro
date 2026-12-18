@@ -190,16 +190,7 @@ public class TimelinePanel extends JPanel {
             Component c = super.getTableCellRendererComponent(
                 table, value, selected, focus, row, column);
             if (!selected) {
-                String sev = (String) table.getValueAt(row, 2);
-                String sevStr = sev != null ? sev : "";
-                Color bg = Color.WHITE;
-                switch (sevStr) {
-                    case "CRITICAL": bg = new Color(255, 160, 160); break;
-                    case "HIGH":     bg = new Color(255, 200, 150); break;
-                    case "MEDIUM":   bg = new Color(255, 240, 170); break;
-                    case "LOW":      bg = new Color(210, 235, 210); break;
-                }
-                c.setBackground(bg);
+                burp.ui.utils.ThemeColors.paintSeverity(c, table, (String) table.getValueAt(row, 2));
             }
             return c;
         }

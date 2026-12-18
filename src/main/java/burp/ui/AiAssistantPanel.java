@@ -125,7 +125,8 @@ public class AiAssistantPanel extends JPanel {
 
         // Card 1: Initial/Empty State
         JPanel initialCard = new JPanel(new GridBagLayout());
-        JLabel initialLabel = new JLabel("<html><center>No analysis has been run yet.<br/>Configure findings on the left, then click <b>Analyze Attack Surface</b>.</center></html>");
+        // Plain text: this label showed its HTML markup literally inside Burp.
+        JLabel initialLabel = new JLabel("No analysis has been run yet. Select the data on the left and click Analyze Attack Surface.");
         initialLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
         initialLabel.setForeground(Color.GRAY);
         initialCard.add(initialLabel);
@@ -226,6 +227,15 @@ public class AiAssistantPanel extends JPanel {
         if (answer != JOptionPane.OK_OPTION) return false;
         settings.setAiTransferConsent(consentKey);
         return true;
+    }
+
+    /** Why the selected provider cannot be used right now, or null if it can. */
+    static String providerUnavailableReason(AiProvider provider, boolean burpAiAvailable) {
+        if (provider == AiProvider.BURP_AI && !burpAiAvailable) {
+            return "Burp AI is not available. Enable 'Use AI' for this extension in Extensions > Installed "
+                + "(Burp Suite Professional with AI credits), or choose another provider in Settings.";
+        }
+        return null;
     }
 
     static String consentKey(AiProvider provider, String destination, boolean maskSecrets, boolean maskHosts) {
@@ -371,6 +381,12 @@ public class AiAssistantPanel extends JPanel {
         warningBox.add(warningText, BorderLayout.CENTER);
         opsecInfoPanel.add(warningBox, c);
 
+        // Filler takes the spare height so the content sits at the top, not centred.
+        c.gridy++;
+        c.weighty = 1.0;
+        c.fill = GridBagConstraints.BOTH;
+        opsecInfoPanel.add(Box.createGlue(), c);
+
         opsecInfoPanel.revalidate();
         opsecInfoPanel.repaint();
     }
@@ -387,6 +403,14 @@ public class AiAssistantPanel extends JPanel {
             JOptionPane.showMessageDialog(this,
                     "Please select at least one data module to analyze.",
                     "No Data Selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        // An unusable provider is reported before the consent dialog: asking to send data
+        // that cannot be sent anyway was confusing (Burp AI on Community, "Use AI" off).
+        String unavailable = providerUnavailableReason(settings.getAiProvider(), AiClient.isBurpAiAvailable());
+        if (unavailable != null) {
+            JOptionPane.showMessageDialog(this, unavailable, "AI provider not available", JOptionPane.WARNING_MESSAGE);
             return;
         }
 

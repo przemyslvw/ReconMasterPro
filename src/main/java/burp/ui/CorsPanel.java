@@ -244,25 +244,7 @@ public class CorsPanel extends JPanel {
             Component c = super.getTableCellRendererComponent(
                 table, value, selected, focus, row, column);
             if (!selected) {
-                String sev = (String) table.getValueAt(row, 0);
-                Color bgColor = Color.WHITE;
-                if (sev != null) {
-                    switch (sev) {
-                        case "CRITICAL":
-                            bgColor = new Color(255, 140, 140);
-                            break;
-                        case "HIGH":
-                            bgColor = new Color(255, 195, 140);
-                            break;
-                        case "MEDIUM":
-                            bgColor = new Color(255, 235, 160);
-                            break;
-                        case "LOW":
-                            bgColor = new Color(205, 230, 205);
-                            break;
-                    }
-                }
-                c.setBackground(bgColor);
+                burp.ui.utils.ThemeColors.paintSeverity(c, table, (String) table.getValueAt(row, 0));
             }
             return c;
         }
