@@ -39,7 +39,7 @@ class PassiveHandlersTest {
 
         HttpRequest req = Fakes.request("a.example", "POST", "https://a.example/api/delete-item?id=5", "/api/delete-item");
         Fakes.deliver(d, Fakes.response(req, 200,
-            Fakes.headers("Content-Type", "application/json"), "{\"url\":\"/admin\"}"));
+            Fakes.headers("Content-Type", "application/json"), "{\"url\":\"/admin\"} <a href=\"/login#access_token=abc123\"> <a href=\"/x;jsessionid=s3cr3t\">"));
         Fakes.drain(d);
 
         Endpoint observed = found.stream().filter(e -> e.path.equals("/api/delete-item")).findFirst().orElse(null);
@@ -51,6 +51,8 @@ class PassiveHandlersTest {
         assertEquals("GET", linked.method, "A link does not inherit the page's method");
         assertEquals(Endpoint.STATUS_UNKNOWN, linked.statusCode, "A link does not inherit the page's status");
         assertNull(linked.originalRequestResponse, "A link must not carry the page's request/response");
+        assertTrue(found.stream().noneMatch(e -> e.path.contains("abc123") || e.path.contains("s3cr3t")),
+            "Fragment or matrix parameter kept in a path: " + found.stream().map(e -> e.path).toList());
     }
 
     @Test

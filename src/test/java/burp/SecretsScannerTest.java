@@ -231,4 +231,16 @@ class SecretsScannerTest {
             assertFalse(s.context.contains(aws.substring(aws.length() - 12)), "AWS key fragment in " + s.type + ": " + s.context);
         }
     }
+
+    @Test
+    void encryptedDsaAndPgpKeysAreDetectedAndTheirMaterialHidden() {
+        for (String header : new String[]{"-----BEGIN ENCRYPTED PRIVATE KEY-----", "-----BEGIN DSA PRIVATE KEY-----",
+                                          "-----BEGIN PGP PRIVATE KEY BLOCK-----"}) {
+            String body = header + "\nMIIFHDBOBgkqhkiG9w0BBQ0wQTApBgkqhkiG9w0BBQwwHAQI+CLOyS56YyCFGeJZ\n"
+                + " gh='ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z5A'";
+            List<Secret> found = scanner.scan("h", "/u", body);
+            assertTrue(found.stream().anyMatch(s -> s.type.contains("Private Key")), header);
+            for (Secret s : found) assertFalse(s.context.contains("CLOyS56YyCFGeJZ"), s.type + ": " + s.context);
+        }
+    }
 }

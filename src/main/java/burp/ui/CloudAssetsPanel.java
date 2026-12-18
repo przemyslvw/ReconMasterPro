@@ -241,6 +241,11 @@ public class CloudAssetsPanel extends JPanel {
             : burp.ui.utils.FilterSupport.caseInsensitive(text, 0, 1, 3, 4, 5));
     }
 
+    /** RFC 4180 field: quoted, inner quotes doubled. */
+    static String csv(String v) {
+        return "\"" + (v == null ? "" : v.replace("\"", "\"\"")) + "\"";
+    }
+
     private void exportCsv() {
         JFileChooser fc = new JFileChooser();
         fc.setSelectedFile(new java.io.File("cloud-assets.csv"));
@@ -248,9 +253,12 @@ public class CloudAssetsPanel extends JPanel {
         try (java.io.PrintWriter pw = new java.io.PrintWriter(fc.getSelectedFile(), "UTF-8")) {
             pw.println("provider,bucket_or_account,access,http_code,source_type,source_url,asset_url");
             for (CloudAsset a : assets) {
-                pw.printf("\"%s\",\"%s\",\"%s\",%d,\"%s\",\"%s\",\"%s\"%n",
-                    a.provider.displayName, a.bucketOrAccount, a.accessStatus,
-                    a.accessStatusCode, a.sourceType, a.sourceUrl, a.url);
+                // Same redaction as the report exports: presigned URLs carry credentials.
+                pw.printf("%s,%s,%s,%d,%s,%s,%s%n",
+                    csv(a.provider.displayName), csv(a.bucketOrAccount), csv(a.accessStatus),
+                    a.accessStatusCode, csv(a.sourceType),
+                    csv(burp.utils.UrlRedaction.redactQuery(a.sourceUrl)),
+                    csv(burp.utils.UrlRedaction.redactQuery(a.url)));
             }
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage());

@@ -32,6 +32,17 @@ public class SecretsScanner extends AbstractReconHandler {
         new SecretPattern("OpenSSH Private Key",
             "-----BEGIN OPENSSH PRIVATE KEY-----",
             "CRITICAL", 0),
+        new SecretPattern("DSA Private Key",
+            "-----BEGIN DSA PRIVATE KEY-----",
+            "CRITICAL", 0),
+        new SecretPattern("PGP Private Key",
+            "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+            "CRITICAL", 0),
+        // Passphrase-protected, still sensitive (offline cracking) - and its material must
+        // not show up in a neighbouring secret's context.
+        new SecretPattern("Encrypted Private Key",
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----",
+            "HIGH", 0),
 
         // AWS — CRITICAL
         new SecretPattern("AWS Access Key ID",
@@ -115,6 +126,8 @@ public class SecretsScanner extends AbstractReconHandler {
         "[\"'\\s]*[=:][\"'\\s]*([\"']?)([a-zA-Z0-9+/=_\\-\\.]{20,128})\\1"
     );
 
+    private static final Pattern PEM_BODY = Pattern.compile("(?:(?!-----)[A-Za-z0-9+/=\\s:,._-])+");
+
     private volatile double entropyThreshold = 4.0;
     private static final int CONTEXT_RADIUS = 60;
 
@@ -196,8 +209,10 @@ public class SecretsScanner extends AbstractReconHandler {
                 boolean isKey = sp.name.contains("Private Key");
                 if (isKey) {
                     // The header is the "value"; the key material after it is what must not leak.
-                    int end = body.indexOf("-----END", m.end());
-                    String material = body.substring(m.end(), end > 0 ? end : Math.min(body.length(), m.end() + 8192));
+                    // PEM body: base64 plus header lines (Proc-Type, DEK-Info), up to the END
+                    // marker or the first character that cannot belong to a PEM block.
+                    Matcher block = PEM_BODY.matcher(body).region(m.end(), Math.min(body.length(), m.end() + 16384));
+                    String material = block.lookingAt() ? block.group() : "";
                     if (!material.isBlank()) sensitive.add(material);
                 } else {
                     sensitive.add(value);
