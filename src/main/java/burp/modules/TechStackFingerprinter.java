@@ -24,8 +24,9 @@ public class TechStackFingerprinter extends AbstractReconHandler {
     private final CveDatabase cveDb;
     private final Consumer<Technology> onTechFound;
 
-    // host|techName → już zgłoszone (deduplikacja)
-    private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    // host|techName -> whether the reported entry already carries a version. A versionless
+    // entry is reported again once a version shows up, so its CVEs can be assessed.
+    private final Map<String, Boolean> reported = new ConcurrentHashMap<>();
 
     public TechStackFingerprinter(Consumer<Technology> onTechFound, CveDatabase cveDb) {
         super("TechFP");
@@ -58,8 +59,10 @@ public class TechStackFingerprinter extends AbstractReconHandler {
 
                     String host = request.httpService().host();
 
+                    // Redirects, 204/304 and HEAD responses have no body but still reveal
+                    // Server/X-Powered-By headers and session cookies.
                     String body = responseReceived.bodyToString();
-                    if (body == null || body.isBlank()) return;
+                    if (body == null) body = "";
 
                     List<String> headers = responseReceived.headers().stream().map(h -> h.toString()).toList();
                     List<String> cookies = extractCookieNames(headers);
@@ -130,12 +133,19 @@ public class TechStackFingerprinter extends AbstractReconHandler {
             }
         }
 
-        // filtruj już zgłoszone, dołącz CVE
+        // Report new technologies, and re-report a versionless one when its version appears.
+        // CVEs are attached only for a known version: matching every CVE of a product
+        // against an unknown version produced false CRITICAL findings.
         List<Technology> result = new ArrayList<>();
         for (Technology tech : found.values()) {
             String key = tech.host + "|" + tech.name;
-            if (reported.add(key)) {
-                tech.cves = cveDb.query(tech.name, tech.version);
+            boolean hasVersion = tech.version != null && !tech.version.isBlank();
+            Boolean previous = reported.putIfAbsent(key, hasVersion);
+            boolean isNew = previous == null;
+            boolean versionUpgrade = !isNew && !previous && hasVersion
+                && reported.replace(key, false, true);
+            if (isNew || versionUpgrade) {
+                tech.cves = hasVersion ? cveDb.query(tech.name, tech.version) : new ArrayList<>();
                 result.add(tech);
             }
         }

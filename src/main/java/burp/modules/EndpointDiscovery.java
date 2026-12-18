@@ -19,7 +19,10 @@ import java.util.regex.Pattern;
 
 public class EndpointDiscovery extends AbstractReconHandler {
 
-    private final Set<String> seen = ConcurrentHashMap.newKeySet();
+    /** Keys of endpoints actually requested (real method and status). */
+    private final Set<String> seenObserved = ConcurrentHashMap.newKeySet();
+    /** Keys of every endpoint reported, observed or only linked. */
+    private final Set<String> seenAny = ConcurrentHashMap.newKeySet();
     private final PatternMatcher patternMatcher = new PatternMatcher();
     private final RiskScorer riskScorer = new RiskScorer();
 
@@ -90,21 +93,33 @@ public class EndpointDiscovery extends AbstractReconHandler {
                 extractJsonPaths(body, extractedPaths);
             }
 
-            java.util.function.Supplier<HttpRequestResponse> reqRespRef = lazyTempCopy(request, responseReceived);
+            // The request itself is the only endpoint whose method and status we know.
+            String requestPath = request.pathWithoutQuery();
+            if (requestPath == null || requestPath.isEmpty()) requestPath = "/";
+            String observedKey = method + "|" + host + "|" + requestPath;
+            if (seenObserved.add(observedKey)) {
+                seenAny.add(observedKey);
+                report(new Endpoint(host, method, requestPath, statusCode,
+                    toTempFile(HttpRequestResponse.httpRequestResponse(request, responseReceived))));
+            }
+
+            // Paths linked from the body were never requested: GET, unknown status, and no
+            // message attached (the page that linked them is not their request/response).
             for (String p : extractedPaths) {
-                String dedupeKey = method + "|" + host + "|" + p;
-                if (!seen.add(dedupeKey)) continue;
-
-                Endpoint ep = new Endpoint(host, method, p, statusCode, reqRespRef.get());
-                ep.patternGroup = patternMatcher.normalize(p);
-                ep.riskScore = riskScorer.score(ep);
-
-                onEndpointFound.accept(ep);
+                String linkKey = "GET|" + host + "|" + p;
+                if (seenObserved.contains(linkKey) || !seenAny.add(linkKey)) continue;
+                report(new Endpoint(host, "GET", p, Endpoint.STATUS_UNKNOWN));
             }
 
         } catch (Exception e) {
             logError("error: " + e.getMessage());
         }
+    }
+
+    private void report(Endpoint ep) {
+        ep.patternGroup = patternMatcher.normalize(ep.path);
+        ep.riskScore = riskScorer.score(ep);
+        onEndpointFound.accept(ep);
     }
 
     private void extractJsonPaths(String json, Set<String> out) {

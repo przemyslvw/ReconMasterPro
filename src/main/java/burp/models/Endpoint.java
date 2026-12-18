@@ -4,6 +4,9 @@ import burp.api.montoya.http.message.HttpRequestResponse;
 import java.time.Instant;
 
 public class Endpoint {
+    /** Status of a path that was only linked from a page, never requested. */
+    public static final int STATUS_UNKNOWN = -1;
+
     public String host;
     public String method;
     public String path;

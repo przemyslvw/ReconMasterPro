@@ -208,4 +208,14 @@ class CloudAssetDetectorTest {
             "https://example.com", "body");
         assertTrue(found.isEmpty());
     }
+
+    // ── Regresja: URL zasobu nie może pochodzić z wcześniejszego linku ────
+
+    @Test
+    void httpAssetAfterUnrelatedHttpsLinkKeepsItsOwnUrl() {
+        String body = "<a href=\"https://target.com/login\">x</a> <img src=\"http://assets.s3.amazonaws.com/x.png\">";
+        List<CloudAsset> found = CloudAssetDetector.scan(body, "https://target.com/", "body");
+        CloudAsset s3 = found.stream().filter(a -> a.bucketOrAccount.equals("assets")).findFirst().orElseThrow();
+        assertEquals("http://assets.s3.amazonaws.com/x.png", s3.url);
+    }
 }

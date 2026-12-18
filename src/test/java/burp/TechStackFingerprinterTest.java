@@ -88,4 +88,39 @@ class TechStackFingerprinterTest {
         long count = result.stream().filter(t -> t.name.equals("jQuery")).count();
         assertEquals(1, count);
     }
+
+    // ── Regresja: CVE tylko dla znanej wersji, uzupełnienie wersji później ─
+
+    private Technology find(List<Technology> list, String name) {
+        return list.stream().filter(t -> t.name.equals(name)).findFirst().orElse(null);
+    }
+
+    @Test
+    void versionlessDetectionHasNoCves() {
+        Technology nginx = find(fingerprinter.detect("a.example",
+            List.of("Server: nginx"), "", List.of()), "Nginx");
+        assertNotNull(nginx);
+        assertNull(nginx.version);
+        assertTrue(nginx.cves.isEmpty(), "Unknown version must not inherit every CVE: " + nginx.cves.size());
+    }
+
+    @Test
+    void laterVersionIsReportedAgainWithCveAssessment() {
+        fingerprinter.detect("b.example", List.of("Server: nginx"), "", List.of());
+
+        Technology again = find(fingerprinter.detect("b.example",
+            List.of("Server: nginx/1.25.3"), "", List.of()), "Nginx");
+        assertNotNull(again, "Version upgrade must be reported");
+        assertEquals("1.25.3", again.version);
+
+        assertNull(find(fingerprinter.detect("b.example",
+            List.of("Server: nginx/1.25.3"), "", List.of()), "Nginx"), "Same version must not repeat");
+    }
+
+    @Test
+    void headersAndCookiesWorkWithEmptyBody() {
+        List<Technology> found = fingerprinter.detect("c.example",
+            List.of("X-Powered-By: PHP/8.1.2", "Set-Cookie: PHPSESSID=abc"), "", List.of("PHPSESSID"));
+        assertNotNull(find(found, "PHP"));
+    }
 }

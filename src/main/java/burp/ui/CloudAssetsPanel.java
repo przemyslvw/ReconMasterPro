@@ -185,22 +185,10 @@ public class CloudAssetsPanel extends JPanel {
     private void checkAccess(CloudAsset asset, JTable table, int modelRow) {
         burp.utils.BackgroundTasks.submit("cloud-access-check", () -> {
             try {
-                java.net.URL url = new java.net.URL(asset.url);
-                String host     = url.getHost();
-                int    port     = url.getPort();
-                boolean useHttps = url.getProtocol().equalsIgnoreCase("https");
-                if (port == -1) port = useHttps ? 443 : 80;
-
-                burp.api.montoya.http.HttpService service = burp.api.montoya.http.HttpService.httpService(host, port, useHttps);
-
-                HttpRequest request = HttpRequest.httpRequest()
-                    .withService(service)
+                // httpRequestFromUrl keeps port, path and query of the asset URL as found.
+                HttpRequest request = HttpRequest.httpRequestFromUrl(asset.url)
                     .withMethod("HEAD")
-                    .withPath(url.getPath().isEmpty() ? "/" : url.getPath())
-                    .withHeader("Host", host)
-                    .withHeader("User-Agent", "Mozilla/5.0")
-                    .withHeader("Accept", "*/*")
-                    .withHeader("Connection", "close");
+                    .withHeader("Accept", "*/*");
 
                 HttpRequestResponse reqResp = api.http().sendRequest(request);
                 if (reqResp == null || reqResp.response() == null) {

@@ -143,7 +143,8 @@ public class DatabaseManager {
         long now = Instant.now().toEpochMilli();
         String sql = isNew
             ? "INSERT INTO endpoints(host,method,path,pattern_group,risk_score,status_code,first_seen,last_seen) VALUES(?,?,?,?,?,?,?,?)"
-            : "UPDATE endpoints SET last_seen=?, status_code=?, risk_score=? WHERE host=? AND method=? AND path=?";
+            // An unknown status (linked path) must not overwrite a status we actually observed.
+            : "UPDATE endpoints SET last_seen=?, status_code=CASE WHEN ? >= 0 THEN ? ELSE status_code END, risk_score=? WHERE host=? AND method=? AND path=?";
 
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             if (isNew) {
@@ -158,10 +159,11 @@ public class DatabaseManager {
             } else {
                 ps.setLong(1, now);
                 ps.setInt(2, ep.statusCode);
-                ps.setInt(3, ep.riskScore);
-                ps.setString(4, ep.host);
-                ps.setString(5, ep.method);
-                ps.setString(6, ep.path);
+                ps.setInt(3, ep.statusCode);
+                ps.setInt(4, ep.riskScore);
+                ps.setString(5, ep.host);
+                ps.setString(6, ep.method);
+                ps.setString(7, ep.path);
             }
             ps.executeUpdate();
         } catch (SQLException e) {

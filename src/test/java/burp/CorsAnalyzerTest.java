@@ -176,4 +176,34 @@ class CorsAnalyzerTest {
         assertEquals("POST", result.get().method);
         assertEquals("*", result.get().responseAcao);
     }
+
+    // ── Regresja: klasyfikacja sond aktywnych ──────────────────────────
+
+    private static java.util.Map<String, String> acao(String origin, boolean creds) {
+        java.util.Map<String, String> h = new java.util.HashMap<>();
+        h.put("access-control-allow-origin", origin);
+        if (creds) h.put("access-control-allow-credentials", "true");
+        return h;
+    }
+
+    @Test
+    void reflectedNullProbeIsNullOriginNotReflected() {
+        var f = CorsAnalyzer.analyze("example.com", "https://example.com/a", "GET", acao("null", true), "null");
+        assertEquals(CorsFinding.IssueType.NULL_ORIGIN_CREDENTIALS, f.orElseThrow().type);
+    }
+
+    @Test
+    void trustedSubdomainIsWeakerClass() {
+        var f = CorsAnalyzer.analyze("example.com", "https://example.com/a", "GET",
+            acao("https://evil.example.com", true), "https://evil.example.com");
+        assertEquals(CorsFinding.IssueType.TRUSTED_SUBDOMAIN_CREDENTIALS, f.orElseThrow().type);
+        assertEquals("MEDIUM", f.orElseThrow().severity);
+    }
+
+    @Test
+    void suffixMatchStaysCriticalBecauseAttackerCanRegisterIt() {
+        var f = CorsAnalyzer.analyze("example.com", "https://example.com/a", "GET",
+            acao("https://example.com.evil.attacker.com", true), "https://example.com.evil.attacker.com");
+        assertEquals(CorsFinding.IssueType.REFLECTED_ORIGIN_CREDENTIALS, f.orElseThrow().type);
+    }
 }

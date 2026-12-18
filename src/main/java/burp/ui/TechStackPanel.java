@@ -97,12 +97,13 @@ public class TechStackPanel extends JPanel {
         add(split, BorderLayout.CENTER);
     }
 
+    /**
+     * Adds a technology, or replaces the row of the same host and name (a later detection
+     * that carries the version, and with it the CVE assessment).
+     */
     public void addTechnology(Technology tech) {
         SwingUtilities.invokeLater(() -> {
-            synchronized (technologies) {
-                technologies.add(tech);
-            }
-            model.addRow(new Object[]{
+            Object[] row = {
                 tech.highestSeverity(),
                 tech.name,
                 tech.version != null ? tech.version : "—",
@@ -110,7 +111,24 @@ public class TechStackPanel extends JPanel {
                 tech.cves.size(),
                 tech.confidence + "%",
                 tech.host
-            });
+            };
+            int existing = -1;
+            synchronized (technologies) {
+                for (int i = 0; i < technologies.size(); i++) {
+                    Technology t = technologies.get(i);
+                    if (t.name.equals(tech.name) && java.util.Objects.equals(t.host, tech.host)) {
+                        existing = i;
+                        break;
+                    }
+                }
+                if (existing >= 0) technologies.set(existing, tech);
+                else technologies.add(tech);
+            }
+            if (existing >= 0 && existing < model.getRowCount()) {
+                for (int c = 0; c < row.length; c++) model.setValueAt(row[c], existing, c);
+            } else {
+                model.addRow(row);
+            }
         });
     }
 
