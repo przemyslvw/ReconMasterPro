@@ -68,9 +68,7 @@ public class SettingsPanel extends JPanel implements burp.api.montoya.ui.setting
 
         secretsGroup.add(label("Entropy threshold:"), lc);
         secretsGroup.add(entropySpinner,              fc);
-        secretsGroup.add(new JLabel(
-            "<html><small style='color:#888'>Default: 4.0 &nbsp;|&nbsp;" +
-            "Higher = less noise, Lower = more findings</small></html>"),
+        secretsGroup.add(hint("Default: 4.0  |  Higher = less noise, Lower = more findings"),
             wideConstraints());
 
         // ── Scanning ─────────────────────────────────────────────────────
@@ -81,9 +79,7 @@ public class SettingsPanel extends JPanel implements burp.api.montoya.ui.setting
             "Active checks in Burp Scanner (Professional): CORS origin probes, GraphQL introspection",
             settings.isActiveScanEnabled());
         scanGroup.add(activeScanCheck, wideConstraints());
-        scanGroup.add(new JLabel(
-            "<html><small style='color:#888'>Warning: sends additional HTTP requests" +
-            " to the target</small></html>"),
+        scanGroup.add(hint("Warning: sends additional HTTP requests to the target"),
             wideConstraints());
 
         // ── Timeline ─────────────────────────────────────────────────────
@@ -356,5 +352,18 @@ public class SettingsPanel extends JPanel implements burp.api.montoya.ui.setting
 
     private JLabel label(String text) {
         return new JLabel(text);
+    }
+
+    /**
+     * Secondary hint text. Plain text styled with font and colour, not HTML: Burp's own
+     * Settings dialog (registerSettingsPanel) shows HTML labels as raw markup.
+     */
+    static JLabel hint(String text) {
+        JLabel l = new JLabel(text);
+        java.awt.Font f = l.getFont();
+        if (f != null) l.setFont(f.deriveFont(Math.max(9f, f.getSize2D() - 1f)));
+        java.awt.Color c = UIManager.getColor("Label.disabledForeground");
+        l.setForeground(c != null ? c : java.awt.Color.GRAY);
+        return l;
     }
 }
