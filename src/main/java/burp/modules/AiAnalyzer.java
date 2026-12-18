@@ -12,6 +12,7 @@ public class AiAnalyzer {
 
     private final SettingsManager settings;
     private final Map<String, Pattern> maskPatternCache = new ConcurrentHashMap<>();
+    private volatile Map<String, String> lastHostMap = Map.of();
     private final Supplier<List<Endpoint>> endpointSupplier;
     private final Supplier<List<Technology>> techSupplier;
     private final Supplier<List<Secret>> secretSupplier;
@@ -66,22 +67,15 @@ public class AiAnalyzer {
         boolean maskSecrets = settings.isAiMaskSecrets();
 
         Map<String, String> hostMap = maskDomains ? buildOpSecHostMap(includeEndpoints, includeTech, includeSecrets, includeCors, includeCloud, includeGraphql) : Collections.emptyMap();
+        // The real-host mapping stays local: it is used only to unmask the model's response
+        // (see unmaskText) and must never be part of the prompt.
+        lastHostMap = Map.copyOf(hostMap);
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Target Reconnaissance & Security Findings Report\n\n");
-
-        // --- Host mapping table for reference, only if domains are masked ---
         if (maskDomains && !hostMap.isEmpty()) {
-            sb.append("## Target Host Mappings (Sanitized)\n");
-            sb.append("| Original Target | Masked Reference |\n");
-            sb.append("|---|---|\n");
-            // Sort by original name for clean display
-            List<String> keys = new ArrayList<>(hostMap.keySet());
-            Collections.sort(keys);
-            for (String k : keys) {
-                sb.append("| ").append(k).append(" | ").append(hostMap.get(k)).append(" |\n");
-            }
-            sb.append("\n");
+            sb.append("Host names and IP addresses are pseudonymised (target-N.local, documentation-range IPs). ")
+              .append("Refer to them exactly as given.\n\n");
         }
 
         // --- Section 1: Technologies & CVEs ---
@@ -223,6 +217,11 @@ public class AiAnalyzer {
     /**
      * Gathers all unique hosts from all data sources to build an OpSec host mapping dictionary.
      */
+    /** Real host -> placeholder mapping used by the last {@link #buildUserPrompt} call (empty if not masked). */
+    public Map<String, String> getLastHostMap() {
+        return lastHostMap;
+    }
+
     public Map<String, String> buildOpSecHostMap() {
         return buildOpSecHostMap(true, true, true, true, true, true);
     }
@@ -287,7 +286,7 @@ public class AiAnalyzer {
 
         for (String host : sortedUnique) {
             if (isIpAddress(host)) {
-                hostMap.put(host, "10.0.0." + ipCounter++);
+                hostMap.put(host, maskedIp(ipCounter++));
             } else {
                 hostMap.put(host, "target-" + domainCounter++ + ".local");
             }
@@ -297,25 +296,67 @@ public class AiAnalyzer {
     }
 
     /**
-     * Consistent replacement of matched domains/IPs, sorted by descending key length.
+     * Placeholder IPs come from the RFC 5737 documentation ranges, so they cannot collide
+     * with private (10/8, 192.168/16) addresses that pentest targets commonly use, and the
+     * response can be unmasked unambiguously.
+     */
+    private static String maskedIp(int n) {
+        String[] ranges = {"192.0.2.", "198.51.100.", "203.0.113."};
+        int idx = (n - 1) / 254;
+        if (idx < ranges.length) {
+            return ranges[idx] + ((n - 1) % 254 + 1);
+        }
+        return "ip-" + n + ".masked.invalid";
+    }
+
+    /**
+     * Consistent replacement of matched domains/IPs in a single pass (longest key first),
+     * so a replacement value is never matched again by another key.
      */
     public String maskText(String text, Map<String, String> hostMap) {
-        if (text == null || text.isEmpty() || hostMap == null || hostMap.isEmpty()) {
+        return replaceInOnePass(text, hostMap, "", "");
+    }
+
+    /**
+     * Reverses {@link #maskText}: puts the real hosts back into text returned by the AI
+     * provider. The mapping itself is never sent to the provider.
+     */
+    public String unmaskText(String text, Map<String, String> hostMap) {
+        if (hostMap == null || hostMap.isEmpty()) return text;
+        Map<String, String> reverse = new HashMap<>();
+        hostMap.forEach((real, masked) -> reverse.put(masked, real));
+        // Placeholders are whole tokens: "target-1.local" must not match inside "target-11.local".
+        return replaceInOnePass(text, reverse, "(?<![\\w.-])", "(?![\\w-]|\\.\\w)");
+    }
+
+    private String replaceInOnePass(String text, Map<String, String> map, String before, String after) {
+        if (text == null || text.isEmpty() || map == null || map.isEmpty()) {
             return text;
         }
-
-        List<String> sortedKeys = new ArrayList<>(hostMap.keySet());
-        sortedKeys.sort((a, b) -> Integer.compare(b.length(), a.length()));
-
-        String masked = text;
-        for (String key : sortedKeys) {
-            String value = hostMap.get(key);
-            masked = maskPatternCache
-                        .computeIfAbsent(key, k -> Pattern.compile(Pattern.quote(k), Pattern.CASE_INSENSITIVE))
-                        .matcher(masked)
-                        .replaceAll(value);
+        List<String> keys = new ArrayList<>(map.keySet());
+        keys.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        StringBuilder alternation = new StringBuilder(before).append("(?:");
+        for (int i = 0; i < keys.size(); i++) {
+            if (i > 0) alternation.append('|');
+            alternation.append(Pattern.quote(keys.get(i)));
         }
-        return masked;
+        alternation.append(')').append(after);
+
+        if (maskPatternCache.size() > 32) maskPatternCache.clear();
+        Pattern p = maskPatternCache.computeIfAbsent(alternation.toString(),
+            k -> Pattern.compile(k, Pattern.CASE_INSENSITIVE));
+
+        Map<String, String> lower = new HashMap<>();
+        map.forEach((k, v) -> lower.put(k.toLowerCase(Locale.ROOT), v));
+
+        java.util.regex.Matcher m = p.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String replacement = lower.getOrDefault(m.group().toLowerCase(Locale.ROOT), m.group());
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
     }
 
     private List<Endpoint> getInterestingEndpoints() {

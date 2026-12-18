@@ -15,6 +15,7 @@ import java.awt.*;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 public class AiAssistantPanel extends JPanel {
@@ -33,6 +34,7 @@ public class AiAssistantPanel extends JPanel {
 
     // OpSec Info Panel
     private final JPanel opsecInfoPanel;
+    private Runnable onOpSecChanged = () -> {};
 
     // Right Pane - Card Layout
     private final JPanel rightPanel;
@@ -175,6 +177,66 @@ public class AiAssistantPanel extends JPanel {
         updateOpSecPanel();
     }
 
+    /** Called after the masking checkboxes in this panel change a setting (keeps the Settings tab in sync). */
+    public void setOnOpSecChanged(Runnable callback) {
+        this.onOpSecChanged = callback != null ? callback : () -> {};
+    }
+
+    /**
+     * One-time confirmation per destination before findings leave Burp. Names the provider
+     * and the exact endpoint, and repeats the current masking state. A loopback Ollama URL
+     * is the only destination that does not ask.
+     */
+    private boolean confirmDataTransfer() {
+        AiProvider provider = settings.getAiProvider();
+        String destination = aiDestination(provider);
+        if (provider == AiProvider.LOCAL && isLoopback(destination)) return true;
+
+        String consentKey = provider.name() + "|" + destination;
+        if (consentKey.equals(settings.getAiTransferConsent())) return true;
+
+        String message = "<html><body style='width:380px'>" +
+            "<b>Recon findings will be sent to " + escapeHtml(provider.name()) + "</b><br>" +
+            "Destination: <code>" + escapeHtml(destination) + "</code><br><br>" +
+            "The prompt can contain target host names, endpoint paths, detected secrets, " +
+            "technologies and vulnerability details from your testing.<br><br>" +
+            "Mask secrets: <b>" + (settings.isAiMaskSecrets() ? "ON" : "OFF") + "</b><br>" +
+            "Pseudonymise hosts: <b>" + (settings.isAiMaskDomains() ? "ON" : "OFF") + "</b><br><br>" +
+            "Send now? You will not be asked again for this destination." +
+            "</body></html>";
+        int answer = JOptionPane.showConfirmDialog(this, message,
+            "Send data to external AI provider?", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (answer != JOptionPane.OK_OPTION) return false;
+        settings.setAiTransferConsent(consentKey);
+        return true;
+    }
+
+    private String aiDestination(AiProvider provider) {
+        return switch (provider) {
+            case BURP_AI  -> "Burp AI (PortSwigger)";
+            case GOOGLE   -> "generativelanguage.googleapis.com";
+            case DEEPSEEK -> "api.deepseek.com";
+            case LOCAL    -> settings.getAiLocalUrl();
+        };
+    }
+
+    static boolean isLoopback(String url) {
+        try {
+            String host = java.net.URI.create(url.trim()).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return host.equals("localhost") || host.equals("::1") || host.equals("[::1]")
+                || host.startsWith("127.");
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static String escapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
     private void updateOpSecPanel() {
         opsecInfoPanel.removeAll();
         opsecInfoPanel.setLayout(new GridBagLayout());
@@ -193,11 +255,23 @@ public class AiAssistantPanel extends JPanel {
 
         opsecInfoPanel.add(makeHtmlLabel("<b>AI Provider:</b> " + provider.name()), c);
         c.gridy++;
-        opsecInfoPanel.add(makeHtmlLabel("<b>Model Name:</b> " + model), c);
+        opsecInfoPanel.add(makeHtmlLabel("<b>Model Name:</b> " + (provider == AiProvider.BURP_AI ? "managed by Burp" : model)), c);
         c.gridy++;
-        opsecInfoPanel.add(makeHtmlLabel("<b>Mask Secrets:</b> " + (maskSecrets ? "Yes" : "No")), c);
+        // Masking controls live next to the Analyze button (not only in Settings), so the
+        // user sees and can change them right before data is sent.
+        JCheckBox maskSecretsBox = new JCheckBox("Mask secrets in prompt", maskSecrets);
+        maskSecretsBox.addActionListener(e -> {
+            settings.setAiMaskSecrets(maskSecretsBox.isSelected());
+            onOpSecChanged.run();
+        });
+        opsecInfoPanel.add(maskSecretsBox, c);
         c.gridy++;
-        opsecInfoPanel.add(makeHtmlLabel("<b>Mask Domains:</b> " + (maskDomains ? "Yes" : "No")), c);
+        JCheckBox maskDomainsBox = new JCheckBox("Pseudonymise hosts and IPs in prompt", maskDomains);
+        maskDomainsBox.addActionListener(e -> {
+            settings.setAiMaskDomains(maskDomainsBox.isSelected());
+            onOpSecChanged.run();
+        });
+        opsecInfoPanel.add(maskDomainsBox, c);
         c.gridy++;
 
         // Gap before warning box
@@ -219,7 +293,17 @@ public class AiAssistantPanel extends JPanel {
         }
 
         String warningHtml;
-        if (provider == AiProvider.LOCAL) {
+        if (provider == AiProvider.BURP_AI) {
+            boolean enabled = AiClient.isBurpAiAvailable();
+            warningHtml = "<html><body style='font-family:sans-serif;font-size:11px;'>" +
+                    "<font color='#ff9900'><b>Burp AI</b></font><br>" +
+                    (enabled
+                        ? "Selected findings are sent to PortSwigger's Burp AI service and use your AI credits.<br>"
+                        : "<b>Burp AI is not enabled.</b> Tick 'Use AI' for this extension in Extensions &gt; Installed " +
+                          "(Burp Suite Professional), or choose another provider in Settings.<br>") +
+                    "Use a local model (Ollama) in Settings for highly confidential systems." +
+                    "</body></html>";
+        } else if (provider == AiProvider.LOCAL) {
             warningHtml = "<html><body style='font-family:sans-serif;font-size:11px;'>" +
                     "<font color='#50c878'><b>&#x1F6E1;&#xFE0F; Local Mode Active</b></font><br>" +
                     "Using local Ollama endpoint (" + settings.getAiLocalUrl() + ").<br>" +
@@ -281,19 +365,24 @@ public class AiAssistantPanel extends JPanel {
             return;
         }
 
+        if (!confirmDataTransfer()) return;
+
         rightLayout.show(rightPanel, "LOADING");
         loadingStatusLabel.setText("Aggregating reconnaissance findings...");
 
         String systemPrompt = aiAnalyzer.buildSystemPrompt();
         String userPrompt = aiAnalyzer.buildUserPrompt(includeEndpoints, includeTech, includeSecrets, includeCors, includeCloud, includeGraphql);
+        Map<String, String> hostMap = aiAnalyzer.getLastHostMap();
 
         loadingStatusLabel.setText("Connecting to " + settings.getAiProvider() + " API...");
 
         aiClient.sendPromptAsync(systemPrompt, userPrompt, new AiClient.AiCallback() {
             @Override
             public void onSuccess(String response) {
+                // Put real hosts back locally; the mapping itself never left this machine.
+                String unmasked = aiAnalyzer.unmaskText(response, hostMap);
                 SwingUtilities.invokeLater(() -> {
-                    displayMarkdown(response);
+                    displayMarkdown(unmasked);
                     rightLayout.show(rightPanel, "RESULTS");
                 });
             }

@@ -17,6 +17,7 @@ public class SettingsManager {
     private static final String KEY_AI_MODEL         = "ai.model";
     private static final String KEY_AI_MASK_SECRETS  = "ai.opsec.mask_secrets";
     private static final String KEY_AI_MASK_DOMAINS  = "ai.opsec.mask_domains";
+    private static final String KEY_AI_TRANSFER_CONSENT = "ai.opsec.transfer_consent";
 
     // defaults
     private static final double  DEFAULT_ENTROPY      = 4.0;
@@ -27,8 +28,8 @@ public class SettingsManager {
     private static final String  DEFAULT_AI_GOOGLE_KEY   = "";
     private static final String  DEFAULT_AI_DEEPSEEK_KEY  = "";
     private static final String  DEFAULT_AI_LOCAL_URL     = "http://localhost:11434/v1";
-    private static final String  DEFAULT_AI_PROVIDER      = AiProvider.GOOGLE.name();
-    private static final String  DEFAULT_AI_MODEL         = "gemini-1.5-flash";
+    private static final String  DEFAULT_AI_PROVIDER      = AiProvider.BURP_AI.name();
+    private static final String  DEFAULT_AI_MODEL         = "gemini-3.5-flash-lite";
     private static final boolean DEFAULT_AI_MASK_SECRETS  = true;
     private static final boolean DEFAULT_AI_MASK_DOMAINS  = true;
 
@@ -187,6 +188,18 @@ public class SettingsManager {
         preferences.setString(KEY_AI_MASK_DOMAINS, String.valueOf(mask));
     }
 
+    // ── AI data transfer consent ──────────────────────────────────────────
+
+    /** "PROVIDER|destination" the user last agreed to send findings to, or "" if none. */
+    public String getAiTransferConsent() {
+        String v = preferences.getString(KEY_AI_TRANSFER_CONSENT);
+        return v == null ? "" : v;
+    }
+
+    public void setAiTransferConsent(String consentKey) {
+        preferences.setString(KEY_AI_TRANSFER_CONSENT, consentKey == null ? "" : consentKey);
+    }
+
     // ── Reset to defaults ────────────────────────────────────────────────
 
     public void resetToDefaults() {
@@ -201,5 +214,6 @@ public class SettingsManager {
         preferences.setString(KEY_AI_MODEL,       DEFAULT_AI_MODEL);
         preferences.setString(KEY_AI_MASK_SECRETS, String.valueOf(DEFAULT_AI_MASK_SECRETS));
         preferences.setString(KEY_AI_MASK_DOMAINS, String.valueOf(DEFAULT_AI_MASK_DOMAINS));
+        preferences.setString(KEY_AI_TRANSFER_CONSENT, "");
     }
 }

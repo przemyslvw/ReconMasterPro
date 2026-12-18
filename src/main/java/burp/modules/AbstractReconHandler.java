@@ -9,11 +9,21 @@ import burp.api.montoya.http.handler.HttpResponseReceived;
 import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.HttpHeader;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.http.message.responses.HttpResponse;
+
+import burp.utils.BackgroundTasks;
 
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * Base class for ReconMaster passive HTTP handlers. Provides the shared
@@ -22,8 +32,18 @@ import java.util.concurrent.ThreadFactory;
  */
 public abstract class AbstractReconHandler implements HttpHandler {
 
+    /**
+     * Pending passive analyses per module. Each queued task holds a full HTTP message, so an
+     * unbounded queue lets heavy Intruder/Scanner traffic exhaust Burp's heap. When the queue
+     * is full, new passive work is dropped (counted and logged) instead of queued.
+     */
+    static final int QUEUE_CAPACITY = 256;
+    /** Bodies above this size are not analysed passively (memory and regex time). */
+    static final int MAX_BODY_BYTES = 10 * 1024 * 1024;
+
     protected final ExecutorService executor;
     protected final String moduleName;
+    private final AtomicLong droppedTasks = new AtomicLong();
 
     protected AbstractReconHandler(String moduleName) {
         this(moduleName, 1);
@@ -36,9 +56,75 @@ public abstract class AbstractReconHandler implements HttpHandler {
             t.setDaemon(true);
             return t;
         };
-        this.executor = threads <= 1
-            ? Executors.newSingleThreadExecutor(factory)
-            : Executors.newFixedThreadPool(threads, factory);
+        int n = Math.max(1, threads);
+        this.executor = new ThreadPoolExecutor(n, n, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(QUEUE_CAPACITY), factory, new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    /**
+     * Queues passive analysis of one HTTP message. Skips oversized bodies and drops the task
+     * when the module is saturated; never blocks Burp's HTTP thread.
+     */
+    protected void submitPassive(int bodyLength, Runnable task) {
+        if (bodyLength > MAX_BODY_BYTES) return;
+        try {
+            executor.execute(() -> runSafely(task));
+        } catch (RejectedExecutionException e) {
+            long dropped = droppedTasks.incrementAndGet();
+            if (dropped == 1 || dropped % 1000 == 0) {
+                logError("analysis queue full, skipped " + dropped + " message(s) so far");
+            }
+        }
+    }
+
+    /**
+     * Runs work the user explicitly asked for (e.g. a probe button). It must not be dropped:
+     * when the module queue is full it falls back to the shared background pool.
+     */
+    protected void submitUserAction(Runnable task) {
+        try {
+            executor.execute(() -> runSafely(task));
+        } catch (RejectedExecutionException e) {
+            if (!executor.isShutdown()) BackgroundTasks.submit(moduleName + "-user-action", task);
+        }
+    }
+
+    /**
+     * Lazily creates one disk-backed copy ({@link HttpRequestResponse#copyToTempFile()}) of the
+     * message, only when a finding actually needs it. Findings live in UI lists for the whole
+     * session, so keeping full in-memory messages there grows the heap without bound.
+     */
+    protected static Supplier<HttpRequestResponse> lazyTempCopy(HttpRequest request, HttpResponse response) {
+        return new Supplier<>() {
+            private HttpRequestResponse value;
+
+            @Override
+            public synchronized HttpRequestResponse get() {
+                if (value == null) value = toTempFile(HttpRequestResponse.httpRequestResponse(request, response));
+                return value;
+            }
+        };
+    }
+
+    protected static HttpRequestResponse toTempFile(HttpRequestResponse rr) {
+        if (rr == null) return null;
+        try {
+            return rr.copyToTempFile();
+        } catch (RuntimeException e) {
+            return rr;   // fall back to the in-memory copy rather than losing the reference
+        }
+    }
+
+    long droppedTaskCount() {
+        return droppedTasks.get();
+    }
+
+    private void runSafely(Runnable task) {
+        try {
+            task.run();
+        } catch (Throwable t) {
+            logError("error: " + t);
+        }
     }
 
     protected static boolean isFromAuditableSource(ToolSource src) {

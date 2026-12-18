@@ -135,7 +135,7 @@ public class SecretsScanner extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> {
+            submitPassive(responseReceived.body().length(), () -> {
                 try {
                     HttpRequest request = responseReceived.initiatingRequest();
                     if (request == null) return;
@@ -149,11 +149,14 @@ public class SecretsScanner extends AbstractReconHandler {
                     String contentType = getContentType(responseReceived.headers());
                     if (!isTextualContent(contentType)) return;
 
-                    HttpRequestResponse reqResp = HttpRequestResponse.httpRequestResponse(request, responseReceived);
-                    List<Secret> found = scan(host, url, body, reqResp);
+                    java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, responseReceived);
+                    List<Secret> found = scan(host, url, body, null);
                     found.forEach(s -> {
                         String key = s.host + "|" + s.type + "|" + s.value;
-                        if (seen.add(key)) onSecretFound.accept(s);
+                        if (seen.add(key)) {
+                            s.originalRequestResponse = reqResp.get();
+                            onSecretFound.accept(s);
+                        }
                     });
 
                 } catch (Exception e) {
@@ -176,15 +179,22 @@ public class SecretsScanner extends AbstractReconHandler {
             Matcher m = sp.pattern.matcher(body);
             while (m.find()) {
                 String value;
+                int valueStart;
+                int valueEnd;
                 try {
-                    value = sp.captureGroup == 0 ? m.group() : m.group(sp.captureGroup);
+                    int g = sp.captureGroup;
+                    value = g == 0 ? m.group() : m.group(g);
+                    valueStart = g == 0 ? m.start() : m.start(g);
+                    valueEnd = g == 0 ? m.end() : m.end(g);
                 } catch (IndexOutOfBoundsException e) {
                     value = m.group();
+                    valueStart = m.start();
+                    valueEnd = m.end();
                 }
-                if (value == null || value.isEmpty()) continue;
+                if (value == null || value.isEmpty() || valueStart < 0) continue;
                 if (isFiltered(value)) continue;
 
-                String context = extractContext(body, m.start(), m.end());
+                String context = extractContext(body, m.start(), m.end(), valueStart, valueEnd);
                 double entropy = EntropyCalculator.calculate(value);
 
                 Secret secret = new Secret(sp.name, sp.severity, value,
@@ -205,19 +215,35 @@ public class SecretsScanner extends AbstractReconHandler {
             if (entropy < entropyThreshold) continue;
 
             // sprawdź, czy to nie zostało już złapane przez regex
-            String redacted = new Secret("", "", value, "", "", "", "").value;
             boolean alreadyCaught = results.stream()
-                .anyMatch(s -> s.value.equals(redacted));
+                .anyMatch(s -> s.fullValue.equals(value));
             if (alreadyCaught) continue;
 
-            String context = extractContext(body, em.start(), em.end());
+            String context = extractContext(body, em.start(), em.end(), em.start(2), em.end(2));
             Secret secret = new Secret("High-Entropy Secret", "MEDIUM", value,
                 context, host, url, "entropy", originalRequestResponse);
             secret.entropy = entropy;
             results.add(secret);
         }
 
+        redactOtherSecretsInContexts(results);
         return results;
+    }
+
+    /**
+     * A context window can also contain a different secret found nearby (e.g. a key id
+     * next to its secret key). Replace every other full value in each context too.
+     */
+    private static void redactOtherSecretsInContexts(List<Secret> results) {
+        if (results.size() < 2) return;
+        for (Secret s : results) {
+            for (Secret other : results) {
+                if (other == s || other.fullValue == null || other.fullValue.isEmpty()) continue;
+                if (s.context.contains(other.fullValue)) {
+                    s.context = s.context.replace(other.fullValue, other.value);
+                }
+            }
+        }
     }
 
     // ── Filtry false-positive ─────────────────────────────────────────
@@ -252,10 +278,16 @@ public class SecretsScanner extends AbstractReconHandler {
         return false;
     }
 
-    private String extractContext(String body, int start, int end) {
+    /**
+     * Context window around a match with the secret itself replaced by its redacted form.
+     * The context is shown in reports, CSV/JSON/HTML exports and sent to AI providers,
+     * so it must never carry the full value (only {@link Secret#fullValue} does, locally).
+     */
+    private String extractContext(String body, int start, int end, int valueStart, int valueEnd) {
         int from = Math.max(0, start - CONTEXT_RADIUS);
         int to   = Math.min(body.length(), end + CONTEXT_RADIUS);
-        String raw = body.substring(from, to)
+        String redacted = Secret.redact(body.substring(valueStart, valueEnd));
+        String raw = (body.substring(from, valueStart) + redacted + body.substring(valueEnd, to))
             .replaceAll("\\s+", " ")
             .trim();
         if (from > 0)           raw = "..." + raw;

@@ -1,9 +1,11 @@
 package burp;
 
 import burp.api.montoya.BurpExtension;
+import burp.api.montoya.EnhancedCapability;
 import burp.api.montoya.MontoyaApi;
 import burp.modules.*;
 import burp.ui.*;
+import burp.utils.BackgroundTasks;
 import burp.utils.CveDatabase;
 import burp.utils.DatabaseManager;
 import burp.utils.SettingsManager;
@@ -22,10 +24,16 @@ public class ReconMasterPro implements BurpExtension {
     private CloudAssetsAggregator cloudAggregator;
     private AiAssistantPanel aiAssistantPanel;
 
+    /** Declares Burp AI use so Burp offers the per-extension "Use AI" switch. */
+    @Override
+    public java.util.Set<EnhancedCapability> enhancedCapabilities() {
+        return java.util.Set.of(EnhancedCapability.AI_FEATURES);
+    }
+
     @Override
     public void initialize(MontoyaApi api) {
         ReconMasterPro.api = api;
-        api.extension().setName("ReconMaster Pro");
+        api.extension().setName("ReconMaster Pro - Passive HTTP Recon Suite");
 
         SwingUtilities.invokeLater(() -> {
             SettingsManager settings = new SettingsManager(api);
@@ -115,6 +123,8 @@ public class ReconMasterPro implements BurpExtension {
                 aiAssistantPanel.refreshSettings();
             });
 
+            aiAssistantPanel.setOnOpSecChanged(settingsPanel::syncMaskFlags);
+
             AboutPanel aboutPanel = new AboutPanel();
 
             ReconMasterTab tab = new ReconMasterTab(
@@ -126,20 +136,30 @@ public class ReconMasterPro implements BurpExtension {
         });
 
         api.extension().registerUnloadingHandler(() -> {
-            try {
-                // Stop handlers first so they stop writing to db/analyzer.
-                if (discovery != null) discovery.shutdown();
-                if (fingerprinter != null) fingerprinter.shutdown();
-                if (secretsScanner != null) secretsScanner.shutdown();
-                if (corsHunter != null) corsHunter.shutdown();
-                if (graphqlExtractor != null) graphqlExtractor.shutdown();
-                if (cloudAggregator != null) cloudAggregator.shutdown();
-                if (aiAssistantPanel != null) aiAssistantPanel.shutdown();
-                if (db != null) db.close();
-            } catch (Exception ignored) {}
+            // Each step is isolated: one failing shutdown must not leave the rest running.
+            // Stop handlers first so they stop writing to db/analyzer.
+            stopQuietly("EndpointDiscovery", () -> { if (discovery != null) discovery.shutdown(); });
+            stopQuietly("TechStackFingerprinter", () -> { if (fingerprinter != null) fingerprinter.shutdown(); });
+            stopQuietly("SecretsScanner", () -> { if (secretsScanner != null) secretsScanner.shutdown(); });
+            stopQuietly("CorsHunter", () -> { if (corsHunter != null) corsHunter.shutdown(); });
+            stopQuietly("GraphQLExtractor", () -> { if (graphqlExtractor != null) graphqlExtractor.shutdown(); });
+            stopQuietly("CloudAssetsAggregator", () -> { if (cloudAggregator != null) cloudAggregator.shutdown(); });
+            stopQuietly("AiAssistantPanel", () -> { if (aiAssistantPanel != null) aiAssistantPanel.shutdown(); });
+            stopQuietly("BackgroundTasks", BackgroundTasks::shutdownNow);
+            stopQuietly("DatabaseManager", () -> { if (db != null) db.close(); });
         });
 
         api.logging().logToOutput("ReconMaster Pro loaded (Montoya API Edition). DB: " +
             System.getProperty("user.home") + "/.reconmaster/reconmaster.db");
+    }
+
+    private static void stopQuietly(String component, Runnable step) {
+        try {
+            step.run();
+        } catch (Exception e) {
+            if (api != null) {
+                api.logging().logToError("[ReconMaster] Unload: " + component + " shutdown failed: " + e);
+            }
+        }
     }
 }

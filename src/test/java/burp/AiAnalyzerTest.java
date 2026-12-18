@@ -127,7 +127,7 @@ public class AiAnalyzerTest {
 
         Map<String, String> hostMap = analyzer.buildOpSecHostMap();
 
-        assertEquals("10.0.0.1", hostMap.get("192.168.1.100"));
+        assertEquals("192.0.2.1", hostMap.get("192.168.1.100"));
         assertTrue(hostMap.get("target.com").startsWith("target-"));
         assertTrue(hostMap.get("api.target.com").startsWith("target-"));
         assertNotEquals(hostMap.get("target.com"), hostMap.get("api.target.com"));
@@ -139,7 +139,7 @@ public class AiAnalyzerTest {
         assertFalse(masked.contains("192.168.1.100"));
         assertTrue(masked.contains(hostMap.get("api.target.com")));
         assertTrue(masked.contains(hostMap.get("target.com")));
-        assertTrue(masked.contains("10.0.0.1"));
+        assertTrue(masked.contains("192.0.2.1"));
     }
 
     @Test
@@ -149,7 +149,7 @@ public class AiAnalyzerTest {
 
         settings.setAiMaskSecrets(true);
         String reportWithMask = analyzer.buildUserPrompt();
-        assertTrue(reportWithMask.contains("xoxb-123...cdef"));
+        assertTrue(reportWithMask.contains(Secret.redact("xoxb-123456789-abcdef")));
         assertFalse(reportWithMask.contains("xoxb-123456789-abcdef"));
 
         settings.setAiMaskSecrets(false);
@@ -206,5 +206,41 @@ public class AiAnalyzerTest {
         assertTrue(reportOnlyEndpoints.contains("## 🔗 Endpoints"));
         assertFalse(reportOnlyEndpoints.contains("Detected Technologies"));
         assertFalse(reportOnlyEndpoints.contains("Secrets"));
+    }
+
+    // ── Regresja: mapowanie hostów nie może trafić do dostawcy AI ────
+
+    @Test
+    void maskedPromptDoesNotContainRealHosts() {
+        settings.setAiMaskDomains(true);
+        endpoints.add(new Endpoint("internal.bank.example", "GET", "/admin", 200));
+        endpoints.add(new Endpoint("10.20.30.40", "GET", "/status", 200));
+
+        String prompt = analyzer.buildUserPrompt();
+
+        assertFalse(prompt.contains("internal.bank.example"), prompt);
+        assertFalse(prompt.contains("10.20.30.40"), prompt);
+        assertEquals("target-1.local", analyzer.getLastHostMap().get("internal.bank.example"));
+    }
+
+    @Test
+    void unmaskRestoresHostsWithoutPrefixCollisions() {
+        Map<String, String> hostMap = new HashMap<>();
+        for (int i = 1; i <= 11; i++) hostMap.put("host" + i + ".example", "target-" + i + ".local");
+        hostMap.put("10.0.0.5", "192.0.2.1");
+
+        String response = "Try curl https://target-11.local/api and target-1.local, then nmap 192.0.2.1.";
+        String unmasked = analyzer.unmaskText(response, hostMap);
+
+        assertEquals("Try curl https://host11.example/api and host1.example, then nmap 10.0.0.5.", unmasked);
+    }
+
+    @Test
+    void maskingIsSinglePassAndDoesNotChainReplacements() {
+        Map<String, String> hostMap = new HashMap<>();
+        hostMap.put("a.example", "target-1.local");
+        hostMap.put("target-1.local", "target-2.local");
+
+        assertEquals("target-1.local", analyzer.maskText("a.example", hostMap));
     }
 }

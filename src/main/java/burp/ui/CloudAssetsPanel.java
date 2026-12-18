@@ -183,7 +183,7 @@ public class CloudAssetsPanel extends JPanel {
     }
 
     private void checkAccess(CloudAsset asset, JTable table, int modelRow) {
-        new Thread(() -> {
+        burp.utils.BackgroundTasks.submit("cloud-access-check", () -> {
             try {
                 java.net.URL url = new java.net.URL(asset.url);
                 String host     = url.getHost();
@@ -230,7 +230,7 @@ public class CloudAssetsPanel extends JPanel {
                     api.logging().logToError("CloudAssets checkAccess: " + ex.getMessage());
                 }
             }
-        }, "ReconMaster-CloudCheck").start();
+        });
     }
 
     private void updateStatus(CloudAsset asset, JTable table, int modelRow,

@@ -51,7 +51,7 @@ public class TechStackFingerprinter extends AbstractReconHandler {
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         if (isFromAuditableSource(responseReceived.toolSource())) {
-            executor.submit(() -> {
+            submitPassive(responseReceived.body().length(), () -> {
                 try {
                     HttpRequest request = responseReceived.initiatingRequest();
                     if (request == null) return;
@@ -65,8 +65,9 @@ public class TechStackFingerprinter extends AbstractReconHandler {
                     List<String> cookies = extractCookieNames(headers);
 
                     List<Technology> found = detect(host, headers, body, cookies);
+                    java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, responseReceived);
                     found.forEach(tech -> {
-                        tech.originalRequestResponse = HttpRequestResponse.httpRequestResponse(request, responseReceived);
+                        tech.originalRequestResponse = reqResp.get();
                         onTechFound.accept(tech);
                     });
 

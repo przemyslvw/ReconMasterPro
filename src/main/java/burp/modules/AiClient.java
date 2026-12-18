@@ -1,5 +1,12 @@
 package burp.modules;
 
+import burp.ReconMasterPro;
+import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.ai.chat.Message;
+import burp.api.montoya.core.ByteArray;
+import burp.api.montoya.http.RequestOptions;
+import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.utils.SettingsManager;
 import burp.utils.AiProvider;
 import com.google.gson.Gson;
@@ -8,23 +15,32 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * Sends the analysis prompt to the configured provider.
+ *
+ * <p>Burp AI ({@code api.ai()}) is the default provider, as required by the BApp Store
+ * criteria. Third-party providers are optional; their HTTP calls go through Burp's
+ * networking stack ({@code api.http()}) so Burp's upstream proxy and TLS settings apply.
+ */
 public class AiClient {
 
-    private static final int CONNECT_TIMEOUT_SECONDS = 30;
-    private static final int REQUEST_TIMEOUT_SECONDS = 90;
+    static final long REQUEST_TIMEOUT_MILLIS = 90_000;
+
+    /** Minimal HTTP POST abstraction: Burp's stack in production, a local stub server in tests. */
+    public interface HttpTransport {
+        Response post(String url, String body, Map<String, String> headers) throws IOException;
+
+        record Response(int statusCode, String body) {}
+    }
 
     private final SettingsManager settings;
-    private final HttpClient httpClient;
+    private final HttpTransport transport;
     private final ExecutorService aiExecutor;
 
     // Package-private to allow mock server override in tests
@@ -37,10 +53,12 @@ public class AiClient {
     }
 
     public AiClient(SettingsManager settings) {
+        this(settings, new BurpHttpTransport());
+    }
+
+    public AiClient(SettingsManager settings, HttpTransport transport) {
         this.settings = settings;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
-                .build();
+        this.transport = transport;
         this.aiExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "ReconMaster-AI");
             t.setDaemon(true);
@@ -58,6 +76,8 @@ public class AiClient {
     public String sendPrompt(String systemPrompt, String userPrompt) throws Exception {
         AiProvider provider = settings.getAiProvider();
         switch (provider) {
+            case BURP_AI:
+                return sendBurpAi(systemPrompt, userPrompt);
             case GOOGLE:
                 return sendGoogleGemini(systemPrompt, userPrompt);
             case DEEPSEEK:
@@ -84,13 +104,37 @@ public class AiClient {
         });
     }
 
+    /** True when Burp AI can be used: running inside Burp and "Use AI" is enabled for the extension. */
+    public static boolean isBurpAiAvailable() {
+        MontoyaApi api = ReconMasterPro.api;
+        if (api == null) return false;
+        try {
+            return api.ai().isEnabled();
+        } catch (RuntimeException e) {
+            return false;   // edition or Burp version without AI support
+        }
+    }
+
+    private String sendBurpAi(String systemPrompt, String userPrompt) throws Exception {
+        if (!isBurpAiAvailable()) {
+            throw new IllegalStateException(
+                "Burp AI is not available. Enable 'Use AI' for this extension in Extensions > Installed " +
+                "(requires Burp Suite Professional with AI credits), or choose another provider in Settings.");
+        }
+        Message[] messages = (systemPrompt != null && !systemPrompt.isEmpty())
+            ? new Message[]{Message.systemMessage(systemPrompt), Message.userMessage(userPrompt)}
+            : new Message[]{Message.userMessage(userPrompt)};
+        return ReconMasterPro.api.ai().prompt().execute(messages).content();
+    }
+
     private String sendGoogleGemini(String systemPrompt, String userPrompt) throws Exception {
         String key = settings.getAiGoogleKey();
         if (key == null || key.trim().isEmpty()) {
             throw new IllegalArgumentException("Google Gemini API Key is not configured");
         }
         String model = settings.getAiModel();
-        String url = geminiBaseUrl + "/v1beta/models/" + model + ":generateContent?key=" + key;
+        // Key in a header, not the URL, so it does not end up in error messages or URL logs.
+        String url = geminiBaseUrl + "/v1beta/models/" + model + ":generateContent";
 
         JsonObject requestJson = new JsonObject();
         JsonArray contents = new JsonArray();
@@ -114,7 +158,9 @@ public class AiClient {
         }
 
         String requestBody = new Gson().toJson(requestJson);
-        String responseBody = sendPostRequest(url, requestBody, null);
+        Map<String, String> headers = new HashMap<>();
+        headers.put("x-goog-api-key", key.trim());
+        String responseBody = sendPostRequest(url, requestBody, headers);
 
         JsonObject responseJson = JsonParser.parseString(responseBody).getAsJsonObject();
         JsonArray candidates = responseJson.getAsJsonArray("candidates");
@@ -222,25 +268,13 @@ public class AiClient {
     }
 
     private String sendPostRequest(String url, String requestBody, Map<String, String> headers) throws Exception {
-        HttpRequest.Builder builder = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(REQUEST_TIMEOUT_SECONDS))
-                .header("Content-Type", "application/json");
+        Map<String, String> allHeaders = new HashMap<>();
+        allHeaders.put("Content-Type", "application/json");
+        if (headers != null) allHeaders.putAll(headers);
 
-        if (headers != null) {
-            for (Map.Entry<String, String> entry : headers.entrySet()) {
-                builder.header(entry.getKey(), entry.getValue());
-            }
-        }
-
-        HttpRequest request = builder
-                .POST(HttpRequest.BodyPublishers.ofString(requestBody, java.nio.charset.StandardCharsets.UTF_8))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-
+        HttpTransport.Response response = transport.post(url, requestBody, allHeaders);
         int statusCode = response.statusCode();
-        String responseBody = response.body();
+        String responseBody = response.body() != null ? response.body() : "";
 
         if (statusCode < 200 || statusCode >= 300) {
             String errorDetails = "";
@@ -252,7 +286,9 @@ public class AiClient {
                         errorDetails = ": " + err.get("message").getAsString();
                     }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                // Non-JSON error body: keep the status code only, never echo the raw body.
+            }
 
             throw new IOException("HTTP Error " + statusCode + errorDetails);
         }
@@ -261,6 +297,37 @@ public class AiClient {
     }
 
     private void logError(String message, Throwable t) {
-        System.err.println("[AiClient Error] " + message + (t != null ? ": " + t.getMessage() : ""));
+        String line = "[AiClient] " + message + (t != null ? ": " + t.getMessage() : "");
+        if (ReconMasterPro.api != null) {
+            ReconMasterPro.api.logging().logToError(line);
+        } else {
+            System.err.println(line);
+        }
+    }
+
+    /** Production transport: Burp's HTTP stack with upstream TLS verification. */
+    static final class BurpHttpTransport implements HttpTransport {
+        @Override
+        public Response post(String url, String body, Map<String, String> headers) throws IOException {
+            MontoyaApi api = ReconMasterPro.api;
+            if (api == null) throw new IOException("Burp API not initialised");
+
+            HttpRequest request = HttpRequest.httpRequestFromUrl(url)
+                .withMethod("POST")
+                .withBody(ByteArray.byteArray(body.getBytes(StandardCharsets.UTF_8)));
+            for (Map.Entry<String, String> h : headers.entrySet()) {
+                request = request.withHeader(h.getKey(), h.getValue());
+            }
+            RequestOptions options = RequestOptions.requestOptions()
+                .withUpstreamTLSVerification()
+                .withResponseTimeout(REQUEST_TIMEOUT_MILLIS);
+
+            HttpRequestResponse rr = api.http().sendRequest(request, options);
+            if (rr == null || rr.response() == null) {
+                throw new IOException("No response from " + request.httpService().host());
+            }
+            byte[] bytes = rr.response().body().getBytes();
+            return new Response(rr.response().statusCode(), new String(bytes, StandardCharsets.UTF_8));
+        }
     }
 }

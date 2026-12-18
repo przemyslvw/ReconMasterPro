@@ -42,6 +42,7 @@ public class AiClientTest {
     private volatile String lastRequestPath;
     private volatile String lastRequestBody;
     private volatile String lastAuthorizationHeader;
+    private volatile String lastGoogApiKeyHeader;
     private volatile String responseToReturn;
     private volatile int statusCodeToReturn;
 
@@ -86,7 +87,7 @@ public class AiClientTest {
         );
 
         settings = new SettingsManager(fakeApi);
-        client = new AiClient(settings);
+        client = new AiClient(settings, new JdkTestTransport());
 
         // Start mock HTTP Server on random port
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -117,6 +118,7 @@ public class AiClientTest {
         public void handle(HttpExchange exchange) throws IOException {
             lastRequestPath = exchange.getRequestURI().toString();
             lastAuthorizationHeader = exchange.getRequestHeaders().getFirst("Authorization");
+            lastGoogApiKeyHeader = exchange.getRequestHeaders().getFirst("x-goog-api-key");
 
             InputStream is = exchange.getRequestBody();
             lastRequestBody = new String(is.readAllBytes(), StandardCharsets.UTF_8);
@@ -137,7 +139,7 @@ public class AiClientTest {
     void testGoogleGeminiSuccess() throws Exception {
         settings.setAiProvider(AiProvider.GOOGLE);
         settings.setAiGoogleKey("test-gemini-key");
-        settings.setAiModel("gemini-1.5-flash");
+        settings.setAiModel("gemini-3.5-flash-lite");
 
         // Mock response
         responseToReturn = "{\n" +
@@ -158,8 +160,10 @@ public class AiClientTest {
 
         assertEquals("Hello from Gemini!", response);
         assertNotNull(lastRequestPath);
-        assertTrue(lastRequestPath.contains("/v1beta/models/gemini-1.5-flash:generateContent"));
-        assertTrue(lastRequestPath.contains("key=test-gemini-key"));
+        assertTrue(lastRequestPath.contains("/v1beta/models/gemini-3.5-flash-lite:generateContent"));
+        // Key travels in a header, never in the URL
+        assertFalse(lastRequestPath.contains("test-gemini-key"));
+        assertEquals("test-gemini-key", lastGoogApiKeyHeader);
 
         // Verify request body JSON structure
         JsonObject requestJson = JsonParser.parseString(lastRequestBody).getAsJsonObject();
@@ -276,5 +280,62 @@ public class AiClientTest {
         assertTrue(completed);
         assertNull(errorRef.get());
         assertEquals("Async content", resultRef.get());
+    }
+
+    // ── Burp AI ────────────────────────────────────────────────────────
+
+    @Test
+    void burpAiUnavailableOutsideBurpGivesActionableError() {
+        settings.setAiProvider(AiProvider.BURP_AI);
+        burp.api.montoya.MontoyaApi saved = burp.ReconMasterPro.api;
+        burp.ReconMasterPro.api = null;
+        try {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> client.sendPrompt("Sys", "User"));
+            assertTrue(e.getMessage().contains("Use AI"), e.getMessage());
+            assertNull(lastRequestPath, "Nothing may be sent when Burp AI is unavailable");
+        } finally {
+            burp.ReconMasterPro.api = saved;
+        }
+    }
+
+    @Test
+    void burpAiAvailabilityFollowsApiAiIsEnabled() {
+        burp.api.montoya.MontoyaApi saved = burp.ReconMasterPro.api;
+        try {
+            for (boolean enabled : new boolean[]{true, false}) {
+                burp.api.montoya.ai.Ai fakeAi = (burp.api.montoya.ai.Ai) Proxy.newProxyInstance(
+                    burp.api.montoya.ai.Ai.class.getClassLoader(),
+                    new Class<?>[]{burp.api.montoya.ai.Ai.class},
+                    (proxy, method, args) -> "isEnabled".equals(method.getName()) ? enabled : null);
+                burp.ReconMasterPro.api = (MontoyaApi) Proxy.newProxyInstance(
+                    MontoyaApi.class.getClassLoader(),
+                    new Class<?>[]{MontoyaApi.class},
+                    (proxy, method, args) -> "ai".equals(method.getName()) ? fakeAi : null);
+                assertEquals(enabled, AiClient.isBurpAiAvailable());
+            }
+        } finally {
+            burp.ReconMasterPro.api = saved;
+        }
+    }
+
+    /** Test-only transport: plain JDK client against the local stub server. */
+    private static final class JdkTestTransport implements AiClient.HttpTransport {
+        private final java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
+
+        @Override
+        public Response post(String url, String body, Map<String, String> headers) throws IOException {
+            java.net.http.HttpRequest.Builder b = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+            headers.forEach(b::header);
+            try {
+                java.net.http.HttpResponse<String> r = http.send(b.build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                return new Response(r.statusCode(), r.body());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+        }
     }
 }

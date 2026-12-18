@@ -175,8 +175,12 @@ public class AboutPanel extends JPanel {
     private static void openUrl(String url) {
         try {
             Desktop.getDesktop().browse(new URI(url));
-        } catch (IOException | java.net.URISyntaxException ex) {
-            JOptionPane.showMessageDialog(null,
+        } catch (IOException | java.net.URISyntaxException | UnsupportedOperationException ex) {
+            // Parent to Burp's main window so the dialog opens on the right monitor.
+            Component parent = burp.ReconMasterPro.api != null
+                ? burp.ReconMasterPro.api.userInterface().swingUtils().suiteFrame()
+                : null;
+            JOptionPane.showMessageDialog(parent,
                     "Cannot open link:\n" + url,
                     "Error", JOptionPane.ERROR_MESSAGE);
         }

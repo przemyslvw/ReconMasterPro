@@ -24,7 +24,8 @@ public class ReportPanel extends JPanel {
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT));
 
         targetField = new JTextField("", 20);
-        targetField.putClientProperty("JTextField.placeholderText", "target host (optional)");
+        targetField.putClientProperty("JTextField.placeholderText", "host, e.g. client.com (+ subdomains)");
+        targetField.setToolTipText("Only findings for this host and its subdomains are exported. Leave empty to export every host seen in traffic.");
 
         formatCombo = new JComboBox<>(new String[]{"HTML", "JSON", "Markdown", "CSV (ZIP)"});
 
@@ -75,7 +76,13 @@ public class ReportPanel extends JPanel {
 
         File outFile = fc.getSelectedFile();
         String host  = targetField.getText().trim();
-        if (host.isEmpty()) host = "unknown";
+        if (host.isEmpty()) {
+            int answer = JOptionPane.showConfirmDialog(this,
+                "No target host given.\n\nThe report will contain findings from EVERY host seen in traffic,\n" +
+                "including other targets and third-party sites in this Burp project.\n\nExport all hosts?",
+                "Export all hosts?", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (answer != JOptionPane.OK_OPTION) return;
+        }
 
         ReportGenerator.Format fmt = switch (format) {
             case "JSON"      -> ReportGenerator.Format.JSON;
@@ -88,7 +95,7 @@ public class ReportPanel extends JPanel {
         final ReportGenerator.Format finalFmt = fmt;
         statusLabel.setText("Generating report...");
 
-        new Thread(() -> {
+        burp.utils.BackgroundTasks.submit("report-export", () -> {
             try {
                 generator.export(finalFmt, targetHost, outFile);
                 SwingUtilities.invokeLater(() ->
@@ -101,12 +108,11 @@ public class ReportPanel extends JPanel {
                         JOptionPane.ERROR_MESSAGE);
                 });
             }
-        }, "ReconMaster-Report").start();
+        });
     }
 
     private void refreshSummary() {
         String host = targetField.getText().trim();
-        if (host.isEmpty()) host = "unknown";
 
         ReportData snap = generator.snapshot(host);
         summaryArea.setText(
