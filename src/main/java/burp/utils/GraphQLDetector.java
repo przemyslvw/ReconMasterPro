@@ -25,6 +25,12 @@ public class GraphQLDetector {
         Pattern.CASE_INSENSITIVE
     );
 
+    // GET-style GraphQL: ?query={...} or ?query=query Foo..., raw or URL-encoded
+    private static final Pattern GQL_QUERY_STRING_RE = Pattern.compile(
+        "[?&]query=(?:%7B|\\{|(?:%20|\\+)*(?:query|mutation|subscription)\\b)",
+        Pattern.CASE_INSENSITIVE
+    );
+
     private static final Pattern INTROSPECTION_RE = Pattern.compile(
         "\"__schema\"\\s*:\\s*\\{",
         Pattern.CASE_INSENSITIVE
@@ -61,6 +67,24 @@ public class GraphQLDetector {
                body.contains("\"errors\":[") ||
                body.contains("\"errors\": [") ||
                body.contains("__typename");
+    }
+
+    public static boolean isGraphQLQueryString(String pathWithQuery) {
+        return pathWithQuery != null && GQL_QUERY_STRING_RE.matcher(pathWithQuery).find();
+    }
+
+    /**
+     * Detection method from the request alone ("path", "content-type", "request-body",
+     * "query-string"), or null. A response that merely looks like {"data":{...}} is common
+     * in REST APIs, so response-based detection must be backed by one of these signals.
+     */
+    public static String requestSignal(String pathWithQuery, String contentType, String body) {
+        String pathOnly = pathWithQuery == null ? null : pathWithQuery.split("[?#]", 2)[0];
+        if (isGraphQLPath(pathOnly)) return "path";
+        if (isGraphQLContentType(contentType)) return "content-type";
+        if (isGraphQLRequestBody(body)) return "request-body";
+        if (isGraphQLQueryString(pathWithQuery)) return "query-string";
+        return null;
     }
 
     public static boolean isGraphQLContentType(String contentType) {

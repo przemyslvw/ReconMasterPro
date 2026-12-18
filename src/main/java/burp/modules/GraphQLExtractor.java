@@ -51,20 +51,11 @@ public class GraphQLExtractor extends AbstractReconHandler {
     private void processRequest(HttpRequestToBeSent request) {
         try {
             String host = request.httpService().host();
-            String path = request.path();
-            String url = request.url();
+            // One endpoint per host+path: GET-style calls carry a different ?query= each time.
+            String url = withoutQuery(request.url());
 
-            String body = request.bodyToString();
-            String contentType = getContentType(request.headers());
-
-            String detectionMethod = null;
-            if (GraphQLDetector.isGraphQLPath(path)) {
-                detectionMethod = "path";
-            } else if (GraphQLDetector.isGraphQLContentType(contentType)) {
-                detectionMethod = "content-type";
-            } else if (GraphQLDetector.isGraphQLRequestBody(body)) {
-                detectionMethod = "request-body";
-            }
+            String detectionMethod = GraphQLDetector.requestSignal(
+                request.path(), getContentType(request.headers()), request.bodyToString());
 
             if (detectionMethod != null) {
                 String key = host + "|" + url;
@@ -87,15 +78,21 @@ public class GraphQLExtractor extends AbstractReconHandler {
             if (request == null) return;
 
             String host = request.httpService().host();
-            String url = request.url();
+            String url = withoutQuery(request.url());
 
             String body = response.bodyToString();
             if (body == null || body.isBlank()) return;
 
-            if (GraphQLDetector.isGraphQLResponseBody(body)) {
+            boolean introspection = GraphQLDetector.isIntrospectionResponse(body);
+            boolean requestLooksGraphQL = GraphQLDetector.requestSignal(
+                request.path(), getContentType(request.headers()), request.bodyToString()) != null;
+
+            // An introspection result is unambiguous; any other {"data":...} body needs a
+            // GraphQL signal on the request side, or every REST/JSON:API call would match.
+            if (introspection || (requestLooksGraphQL && GraphQLDetector.isGraphQLResponseBody(body))) {
                 java.util.function.Supplier<HttpRequestResponse> reqResp = lazyTempCopy(request, response);
 
-                if (GraphQLDetector.isIntrospectionResponse(body)) {
+                if (introspection) {
                     String key = host + "|" + url;
                     GraphQLEndpoint ep = discovered.computeIfAbsent(key, k -> {
                         GraphQLEndpoint e = new GraphQLEndpoint(host, url, "response-body", reqResp.get());
@@ -137,19 +134,10 @@ public class GraphQLExtractor extends AbstractReconHandler {
                     "type{kind name ofType{kind name ofType{kind name ofType{kind name}}}}}}}}\"}";
 
                 // buduj żądanie HTTP
-                java.net.URL url = new java.net.URL(endpoint.url);
-                int port = url.getPort();
-                boolean useHttps = url.getProtocol().equalsIgnoreCase("https");
-                if (port == -1) port = useHttps ? 443 : 80;
-
-                burp.api.montoya.http.HttpService service = burp.api.montoya.http.HttpService.httpService(
-                    endpoint.host, port, useHttps);
-
-                HttpRequest request = HttpRequest.httpRequest()
-                    .withService(service)
+                // httpRequestFromUrl keeps the port and uses "/" for an empty path. The query of a
+                // GET-style endpoint (?query=...) is dropped: the introspection query goes in the body.
+                HttpRequest request = HttpRequest.httpRequestFromUrl(withoutQuery(endpoint.url))
                     .withMethod("POST")
-                    .withPath(url.getPath())
-                    .withHeader("Host", endpoint.host)
                     .withHeader("Content-Type", "application/json")
                     .withHeader("Accept", "application/json")
                     .withHeader("User-Agent", "Mozilla/5.0")
@@ -180,4 +168,14 @@ public class GraphQLExtractor extends AbstractReconHandler {
         });
     }
 
+
+    static String withoutQuery(String url) {
+        if (url == null) return "";
+        int cut = url.length();
+        int q = url.indexOf('?');
+        int h = url.indexOf('#');
+        if (q >= 0) cut = Math.min(cut, q);
+        if (h >= 0) cut = Math.min(cut, h);
+        return url.substring(0, cut);
+    }
 }

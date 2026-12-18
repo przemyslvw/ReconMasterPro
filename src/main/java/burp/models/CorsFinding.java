@@ -11,7 +11,10 @@ public class CorsFinding {
         REFLECTED_ORIGIN,
         NULL_ORIGIN,
         CREDENTIALED_WILDCARD,
-        WILDCARD_ORIGIN
+        WILDCARD_ORIGIN,
+        /** Any subdomain of the target is trusted: exploitable only via XSS/takeover on a subdomain. */
+        TRUSTED_SUBDOMAIN_CREDENTIALS,
+        TRUSTED_SUBDOMAIN
     }
 
     public IssueType type;
@@ -51,7 +54,9 @@ public class CorsFinding {
             case NULL_ORIGIN:
                 return "HIGH";
             case CREDENTIALED_WILDCARD:
+            case TRUSTED_SUBDOMAIN_CREDENTIALS:
                 return "MEDIUM";
+            case TRUSTED_SUBDOMAIN:
             case WILDCARD_ORIGIN:
                 return "LOW";
             default:

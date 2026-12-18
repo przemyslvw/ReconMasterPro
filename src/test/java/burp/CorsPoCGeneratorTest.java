@@ -78,4 +78,48 @@ class CorsPoCGeneratorTest {
             assertTrue(poc.contains("</html>"), "PoC dla " + type + " musi być zamkniętym HTML");
         }
     }
+
+    // ── Regresja: PoC musi być poprawnym JS i poprawnym null-origin ──────
+
+    private static burp.models.CorsFinding finding(burp.models.CorsFinding.IssueType type, String url) {
+        burp.models.CorsFinding f = new burp.models.CorsFinding(type, "example.com", url, "GET");
+        f.responseAcao = "https://evil.attacker.com";
+        f.responseAcac = "true";
+        return f;
+    }
+
+    @Test
+    void credentialedFetchHasValidArgumentList() {
+        String poc = CorsPoCGenerator.generate(finding(
+            burp.models.CorsFinding.IssueType.REFLECTED_ORIGIN_CREDENTIALS, "https://example.com/api/profile"));
+        assertTrue(poc.contains("fetch('https://example.com/api/profile', { credentials: 'include' })"), poc);
+    }
+
+    @Test
+    void nullOriginIframeHasOpaqueOriginAndUsesPostMessage() {
+        String poc = CorsPoCGenerator.generate(finding(
+            burp.models.CorsFinding.IssueType.NULL_ORIGIN_CREDENTIALS, "https://example.com/api/admin"));
+        assertTrue(poc.contains("sandbox=\"allow-scripts\""), poc);
+        assertFalse(poc.contains("allow-same-origin"), poc);
+        assertTrue(poc.contains("postMessage"), poc);
+        assertFalse(poc.contains("parent.document"), poc);
+    }
+
+    @Test
+    void wildcardPocDoesNotSendCredentials() {
+        String poc = CorsPoCGenerator.generate(finding(
+            burp.models.CorsFinding.IssueType.CREDENTIALED_WILDCARD, "https://example.com/x"));
+        assertFalse(poc.contains("credentials"), poc);
+    }
+
+    @Test
+    void urlFromTrafficCannotBreakOutOfJsOrHtml() {
+        String evil = "https://example.com/a'); alert(1); //</script><script>alert(2)</script>-->";
+        String poc = CorsPoCGenerator.generate(finding(
+            burp.models.CorsFinding.IssueType.REFLECTED_ORIGIN, evil));
+        // The quote is escaped, so the string literal is not closed by the URL
+        assertTrue(poc.contains("fetch('https://example.com/a\\'); alert(1); //\\x3c/script\\x3e"), poc);
+        assertFalse(poc.contains("</script><script>alert(2)"), poc);
+        assertEquals(1, poc.split("-->", -1).length - 1, "Only the PoC's own comment terminator may appear");
+    }
 }

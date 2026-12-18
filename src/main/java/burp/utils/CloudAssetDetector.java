@@ -112,18 +112,18 @@ public class CloudAssetDetector {
         return results;
     }
 
-    private static String extractUrl(String text, int start) {
-        // cofnij do początku tokenu URL (https://)
-        int urlStart = text.lastIndexOf("https://", start);
-        if (urlStart < 0) urlStart = text.lastIndexOf("http://", start);
-        if (urlStart < 0 || urlStart > start) urlStart = start;
-
-        Matcher m = URL_EXTRACTOR.matcher(text.substring(urlStart));
-        if (m.find()) {
-            String raw = m.group()
-                .replaceAll("[\"'>]+$", "")   // usuń cudzysłowy/nawiasy na końcu
-                .replaceAll(";$", "");
-            return raw;
+    /**
+     * Full URL of the asset. Every extractor pattern starts with {@code https?://}, so the
+     * match start is the URL start. (Searching backwards for the nearest "https://" used to
+     * pick an unrelated earlier link, and "Check access" then probed the wrong host.)
+     */
+    static String extractUrl(String text, int start) {
+        Matcher m = URL_EXTRACTOR.matcher(text);
+        m.region(start, text.length());
+        if (m.lookingAt()) {
+            return m.group()
+                .replaceAll("[\"'>)\\]]+$", "")   // trailing quotes/brackets
+                .replaceAll("[;,.]$", "");
         }
         return text.substring(start, Math.min(start + 200, text.length())).split("\\s")[0];
     }

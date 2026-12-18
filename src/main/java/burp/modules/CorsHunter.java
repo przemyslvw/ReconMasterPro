@@ -6,6 +6,7 @@ import burp.utils.CorsAnalyzer;
 import burp.utils.CorsPoCGenerator;
 import burp.api.montoya.http.handler.HttpResponseReceived;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
+import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 
@@ -41,8 +42,7 @@ public class CorsHunter extends AbstractReconHandler {
                     String body = responseReceived.bodyToString();
                     if (body == null) return;
 
-                    List<String> rawHeaders = responseReceived.headers().stream().map(h -> h.toString()).toList();
-                    Map<String, String> headers = parseHeaders(rawHeaders);
+                    Map<String, String> headers = headerMap(responseReceived.headers());
 
                     if (!headers.containsKey("access-control-allow-origin")) return;
 
@@ -73,33 +73,22 @@ public class CorsHunter extends AbstractReconHandler {
 
         submitUserAction(() -> {
             try {
-                java.net.URL parsed = new java.net.URL(url);
-                int port = parsed.getPort();
-                boolean useHttps = parsed.getProtocol().equalsIgnoreCase("https");
-                if (port == -1) port = useHttps ? 443 : 80;
-
-                burp.api.montoya.http.HttpService service = burp.api.montoya.http.HttpService.httpService(host, port, useHttps);
+                // httpRequestFromUrl keeps the query string and uses "/" for an empty path.
+                HttpRequest base = HttpRequest.httpRequestFromUrl(url).withMethod(method);
 
                 for (String originTemplate : PROBE_ORIGINS) {
                     String origin = originTemplate.contains("%s")
                         ? String.format(originTemplate, host)
                         : originTemplate;
 
-                    HttpRequest request = HttpRequest.httpRequest()
-                        .withService(service)
-                        .withMethod(method)
-                        .withPath(parsed.getPath())
-                        .withHeader("Host", host)
+                    HttpRequest request = base
                         .withHeader("Origin", origin)
-                        .withHeader("Accept", "*/*")
-                        .withHeader("User-Agent", "Mozilla/5.0")
-                        .withHeader("Connection", "close");
+                        .withHeader("Accept", "*/*");
 
                     HttpRequestResponse reqResp = ReconMasterPro.api.http().sendRequest(request);
                     if (reqResp == null || reqResp.response() == null) continue;
 
-                    List<String> rawHeaders = reqResp.response().headers().stream().map(h -> h.toString()).toList();
-                    Map<String, String> responseHeaders = parseHeaders(rawHeaders);
+                    Map<String, String> responseHeaders = headerMap(reqResp.response().headers());
 
                     Optional<CorsFinding> finding =
                         CorsAnalyzer.analyze(host, url, method, responseHeaders, origin);
@@ -117,16 +106,14 @@ public class CorsHunter extends AbstractReconHandler {
         });
     }
 
-    private Map<String, String> parseHeaders(List<String> rawHeaders) {
+    /**
+     * Lower-cased header name to value. Montoya's headers() holds only headers (no status
+     * line), so every entry counts - the first header is often Access-Control-Allow-Origin.
+     */
+    static Map<String, String> headerMap(List<HttpHeader> headers) {
         Map<String, String> map = new LinkedHashMap<>();
-        for (int i = 1; i < rawHeaders.size(); i++) {
-            String line = rawHeaders.get(i);
-            int colon = line.indexOf(':');
-            if (colon > 0) {
-                String name  = line.substring(0, colon).trim().toLowerCase();
-                String value = line.substring(colon + 1).trim();
-                map.put(name, value);
-            }
+        for (HttpHeader h : headers) {
+            map.putIfAbsent(h.name().trim().toLowerCase(java.util.Locale.ROOT), h.value().trim());
         }
         return map;
     }

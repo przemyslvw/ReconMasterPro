@@ -122,4 +122,22 @@ class GraphQLDetectorTest {
         String body = "{\"data\":{\"users\":[{\"id\":1}]}}";
         assertFalse(GraphQLDetector.isIntrospectionResponse(body));
     }
+
+    // ── Regresja: REST z "data":{ nie jest GraphQL bez sygnału w żądaniu ─
+
+    @Test
+    void restRequestHasNoGraphQLSignal() {
+        assertNull(GraphQLDetector.requestSignal("/api/users/5", "application/json", ""));
+        assertNull(GraphQLDetector.requestSignal("/api/search?query=shoes", "", ""));
+    }
+
+    @Test
+    void graphQLRequestSignals() {
+        assertEquals("path", GraphQLDetector.requestSignal("/graphql?query=%7Bme%7D", "", ""));
+        assertEquals("query-string", GraphQLDetector.requestSignal("/api?query=%7Bme%7Bid%7D%7D", "", ""));
+        assertEquals("query-string", GraphQLDetector.requestSignal("/api?query=query+Me+%7Bid%7D", "", ""));
+        assertEquals("request-body", GraphQLDetector.requestSignal("/api", "application/json",
+            "{\"query\":\"query Me { id }\"}"));
+        assertEquals("content-type", GraphQLDetector.requestSignal("/api", "application/graphql", "{ me }"));
+    }
 }

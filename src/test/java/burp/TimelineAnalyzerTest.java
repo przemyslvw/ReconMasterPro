@@ -134,4 +134,20 @@ class TimelineAnalyzerTest {
         analyzer.trackSecret(s2);
         assertEquals(2, emitted.size());
     }
+
+    // ── Regresja: link bez statusu nie jest "zmianą statusu" ─────────────
+
+    @Test
+    void linkedPathWithUnknownStatusDoesNotFakeStatusChange() {
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin", 200));
+        emitted.clear();
+
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin", Endpoint.STATUS_UNKNOWN));
+        assertTrue(emitted.isEmpty(), "Unexpected events: " + emitted.size());
+        assertEquals(200, db.getStatusCode("example.com", "GET", "/admin"), "Observed status was overwritten");
+
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin", 404));
+        assertEquals(1, emitted.size());
+        assertEquals("ENDPOINT_CHANGED", emitted.get(0).eventType);
+    }
 }

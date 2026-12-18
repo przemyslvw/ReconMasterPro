@@ -33,8 +33,10 @@ public class TimelineAnalyzer {
 
         if (isNew) {
             emit(new TimelineEvent("NEW_ENDPOINT", ep.host,
-                String.format("New: %s %s (status %d, risk %d)",
-                    ep.method, ep.path, ep.statusCode, ep.riskScore),
+                String.format("New: %s %s (%s, risk %d)",
+                    ep.method, ep.path,
+                    ep.statusCode >= 0 ? "status " + ep.statusCode : "linked, not requested",
+                    ep.riskScore),
                 riskToSeverity(ep.riskScore),
                 "endpoint"));
 
@@ -47,7 +49,7 @@ public class TimelineAnalyzer {
             }
         } else {
             // sprawdź zmianę statusu
-            if (prevStatus != -1 && prevStatus != ep.statusCode) {
+            if (prevStatus >= 0 && ep.statusCode >= 0 && prevStatus != ep.statusCode) {
                 emit(new TimelineEvent("ENDPOINT_CHANGED", ep.host,
                     String.format("Status changed: %s %s %d → %d",
                         ep.method, ep.path, prevStatus, ep.statusCode),
