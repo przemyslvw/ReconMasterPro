@@ -22,7 +22,10 @@ public record IssueSpec(String name, String detail, String remediation, String b
     public static IssueSpec cors(CorsFinding f) {
         String detail = "The response sets <b>Access-Control-Allow-Origin: " + esc(f.responseAcao) + "</b>" +
             (f.responseAcac != null ? " and <b>Access-Control-Allow-Credentials: " + esc(f.responseAcac) + "</b>" : "") +
-            (f.testedOrigin != null ? " for the request Origin <b>" + esc(f.testedOrigin) + "</b>" : "") +
+            // The probe origin matters only for origin-dependent types; leaving it out of the
+            // others lets passive and active findings of the same misconfiguration consolidate.
+            (f.testedOrigin != null && originDependent(f.type)
+                ? " for the request Origin <b>" + esc(f.testedOrigin) + "</b>" : "") +
             ".<br>Classification: " + esc(String.valueOf(f.type)) + ".";
         return new IssueSpec(
             PREFIX + "CORS misconfiguration (" + f.type + ")",
@@ -36,10 +39,11 @@ public record IssueSpec(String name, String detail, String remediation, String b
     }
 
     public static IssueSpec secret(Secret s) {
-        // Only the redacted value and redacted context: issues end up in exported reports.
+        // Only the redacted value. No surrounding context: it changes between responses
+        // (nonces, timestamps) and would turn one secret into many issues; the evidence
+        // request/response shows it anyway.
         String detail = "A value matching <b>" + esc(s.type) + "</b> was found in the response: <code>"
-            + esc(s.value) + "</code> (detected by " + esc(s.detectedBy) + ").<br>Context: <code>"
-            + esc(s.context) + "</code>";
+            + esc(s.value) + "</code> (detected by " + esc(s.detectedBy) + ").";
         return new IssueSpec(
             PREFIX + "Exposed secret: " + s.type,
             detail,
@@ -73,7 +77,7 @@ public record IssueSpec(String name, String detail, String remediation, String b
         return new IssueSpec(
             PREFIX + "Cloud storage reference: " + a.provider.displayName,
             "The response references <b>" + esc(a.provider.displayName) + "</b> storage <code>"
-                + esc(a.bucketOrAccount) + "</code> at <code>" + esc(a.url) + "</code> (" + esc(a.sourceType) + ").",
+                + esc(a.bucketOrAccount) + "</code> at <code>" + esc(burp.utils.UrlRedaction.redactQuery(a.url)) + "</code> (" + esc(a.sourceType) + ").",
             "Check that the bucket or account does not allow anonymous listing or writing.",
             "Referenced cloud storage is part of the attack surface and is often misconfigured.",
             Severity.INFORMATION,
@@ -88,6 +92,14 @@ public record IssueSpec(String name, String detail, String remediation, String b
             "Introspection discloses the whole schema, including hidden queries and mutations.",
             Severity.LOW,
             Confidence.CERTAIN);
+    }
+
+    static boolean originDependent(CorsFinding.IssueType t) {
+        return switch (t) {
+            case REFLECTED_ORIGIN, REFLECTED_ORIGIN_CREDENTIALS,
+                 TRUSTED_SUBDOMAIN, TRUSTED_SUBDOMAIN_CREDENTIALS -> true;
+            default -> false;
+        };
     }
 
     static Severity severityOf(String s) {

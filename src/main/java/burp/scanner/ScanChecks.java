@@ -56,6 +56,15 @@ public final class ScanChecks {
         }
     }
 
+    /** One detected issue before conversion to Burp's AuditIssue. */
+    record Found(IssueSpec spec, String location, HttpRequestResponse evidence) {}
+
+    static AuditResult toResult(List<Found> found) {
+        List<AuditIssue> issues = new ArrayList<>();
+        for (Found f : found) issues.add(toIssue(f.spec(), f.location(), f.evidence()));
+        return AuditResult.auditResult(issues);
+    }
+
     static AuditIssue toIssue(IssueSpec spec, String baseUrl, HttpRequestResponse evidence) {
         AuditIssueSeverity severity = AuditIssueSeverity.valueOf(spec.severity().name());
         return AuditIssue.auditIssue(
@@ -119,8 +128,13 @@ public final class ScanChecks {
 
         @Override
         public AuditResult doCheck(HttpRequestResponse rr) {
-            List<AuditIssue> issues = new ArrayList<>();
-            if (rr == null || rr.response() == null) return AuditResult.auditResult(issues);
+            return toResult(findPassive(rr));
+        }
+
+        /** Pure detection (no Burp factories), unit-tested with stubs. */
+        List<Found> findPassive(HttpRequestResponse rr) {
+            List<Found> issues = new ArrayList<>();
+            if (rr == null || rr.response() == null) return issues;
 
             HttpRequest request = rr.request();
             String host = rr.httpService().host();
@@ -131,10 +145,10 @@ public final class ScanChecks {
 
             Map<String, String> headerMap = CorsHunter.headerMap(headers);
             CorsAnalyzer.analyze(host, url, request.method(), headerMap, null)
-                .ifPresent(f -> issues.add(toIssue(IssueSpec.cors(f), resource, rr)));
+                .ifPresent(f -> issues.add(new Found(IssueSpec.cors(f), resource, rr)));
 
             if (rr.response().body().length() > AbstractReconHandler.MAX_BODY_BYTES) {
-                return AuditResult.auditResult(issues);
+                return issues;
             }
             // Binary bodies (images, archives) are not run through text regexes; header- and
             // cookie-based technology detection still applies to them.
@@ -143,14 +157,14 @@ public final class ScanChecks {
 
             if (textual) {
                 for (Secret s : secrets.scan(host, url, body, null)) {
-                    issues.add(toIssue(IssueSpec.secret(s), resource, rr));
+                    issues.add(new Found(IssueSpec.secret(s), resource, rr));
                 }
             }
 
             List<String> rawHeaders = headers.stream().map(HttpHeader::toString).toList();
             for (Technology t : tech.detectAll(host, rawHeaders, body,
                     TechStackFingerprinter.extractCookieNames(rawHeaders))) {
-                if (!t.cves.isEmpty()) issues.add(toIssue(IssueSpec.vulnerableComponent(t), hostRoot, rr));
+                if (!t.cves.isEmpty()) issues.add(new Found(IssueSpec.vulnerableComponent(t), hostRoot, rr));
             }
 
             List<CloudAsset> assets = new ArrayList<>();
@@ -163,9 +177,9 @@ public final class ScanChecks {
             if (textual) assets.addAll(CloudAssetDetector.scan(body, url, "body"));
             java.util.Set<String> seenAssets = new java.util.HashSet<>();
             for (CloudAsset a : assets) {
-                if (seenAssets.add(a.deduplicationKey())) issues.add(toIssue(IssueSpec.cloudAsset(a), hostRoot, rr));
+                if (seenAssets.add(a.deduplicationKey())) issues.add(new Found(IssueSpec.cloudAsset(a), hostRoot, rr));
             }
-            return AuditResult.auditResult(issues);
+            return issues;
         }
 
         @Override
@@ -192,20 +206,31 @@ public final class ScanChecks {
 
         @Override
         public AuditResult doCheck(HttpRequestResponse base, AuditInsertionPoint insertionPoint, Http http) {
-            List<AuditIssue> issues = new ArrayList<>();
-            if (!settings.isActiveScanEnabled() || base == null) return AuditResult.auditResult(issues);
+            return toResult(findActive(base, http));
+        }
+
+        /** Detection with probes sent through {@code http}; unit-tested with a stub. */
+        List<Found> findActive(HttpRequestResponse base, Http http) {
+            List<Found> issues = new ArrayList<>();
+            if (!settings.isActiveScanEnabled() || base == null) return issues;
 
             HttpRequest request = base.request();
             String host = base.httpService().host();
             String url = request.url();
 
+            // One issue per CORS type per request; wildcard types do not depend on the Origin
+            // header and are already reported by the passive check.
+            java.util.Set<burp.models.CorsFinding.IssueType> seenTypes =
+                java.util.EnumSet.noneOf(burp.models.CorsFinding.IssueType.class);
             for (String template : CorsHunter.PROBE_ORIGINS) {
                 String origin = template.contains("%s") ? String.format(template, host) : template;
                 HttpRequestResponse rr = http.sendRequest(request.withHeader("Origin", origin));
                 if (rr == null || rr.response() == null) continue;
                 CorsAnalyzer.analyze(host, url, request.method(),
                         CorsHunter.headerMap(rr.response().headers()), origin)
-                    .ifPresent(f -> issues.add(toIssue(IssueSpec.cors(f), resourceUrl(url), rr)));
+                    .filter(f -> IssueSpec.originDependent(f.type) || f.type.name().startsWith("NULL"))
+                    .filter(f -> seenTypes.add(f.type))
+                    .ifPresent(f -> issues.add(new Found(IssueSpec.cors(f), resourceUrl(url), rr)));
             }
 
             String signal = GraphQLDetector.requestSignal(request.path(),
@@ -224,10 +249,10 @@ public final class ScanChecks {
                 if (rr != null && rr.response() != null
                         && GraphQLDetector.isIntrospectionResponse(rr.response().bodyToString())) {
                     String endpoint = GraphQLExtractor.withoutQuery(url);
-                    issues.add(toIssue(IssueSpec.graphqlIntrospection(endpoint), endpoint, rr));
+                    issues.add(new Found(IssueSpec.graphqlIntrospection(endpoint), endpoint, rr));
                 }
             }
-            return AuditResult.auditResult(issues);
+            return issues;
         }
 
         @Override

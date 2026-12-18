@@ -210,4 +210,25 @@ class SecretsScannerTest {
         String out = burp.modules.SecretsScannerAccess.redactEdge(w, v);
         assertFalse(out.contains(v.substring(0, 12)), out);
     }
+
+    // ── Regresja (agy runda 2) ──────────────────────────────────────────
+
+    @Test
+    void genericPkcs8KeyMaterialIsNotInContext() {
+        String pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+        List<Secret> found = scanner.scan("h", "/u", pem);
+        assertFalse(found.isEmpty());
+        for (Secret s : found) assertFalse(s.context.contains("MIIEvQIBADANBgkq"), s.context);
+    }
+
+    @Test
+    void neighbouringSecretCutByWindowDoesNotLeakFragment() {
+        String aws = "AKIAIOSFODNN7HFXJMYQ";
+        String gh = "ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z5A";
+        String body = "token='" + aws + "' " + "x".repeat(40) + " gh='" + gh + "'";
+        for (Secret s : scanner.scan("h", "/u", body)) {
+            assertFalse(s.context.contains(gh.substring(0, 12)), "GitHub token fragment in " + s.type + ": " + s.context);
+            assertFalse(s.context.contains(aws.substring(aws.length() - 12)), "AWS key fragment in " + s.type + ": " + s.context);
+        }
+    }
 }

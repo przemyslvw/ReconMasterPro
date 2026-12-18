@@ -121,6 +121,22 @@ class ReconMasterProIntegrationTest {
         assertDoesNotThrow(() -> burp.unloadHandler.get().extensionUnloaded());
     }
 
+    @Test
+    void noDatabaseAtAllStillLoadsWithoutTimeline() throws Exception {
+        FakeBurp burp = new FakeBurp();
+        ReconMasterPro ext = new ReconMasterPro(
+            () -> { throw new IllegalStateException("home not writable"); },
+            () -> { throw new UnsatisfiedLinkError("no sqlite native library"); });
+
+        ext.initialize(burp.api);
+        SwingUtilities.invokeAndWait(() -> {});
+
+        assertEquals(1, burp.suiteTabs.get(), "Suite tab must still be registered");
+        assertTrue(burp.httpHandlers.get() >= 6);
+        assertTrue(burp.errorEvents.stream().anyMatch(e -> e.contains("timeline disabled")), burp.errorEvents.toString());
+        assertDoesNotThrow(() -> burp.unloadHandler.get().extensionUnloaded());
+    }
+
     // ── helper ──────────────────────────────────────────────────────────
 
     /**

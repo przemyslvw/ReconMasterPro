@@ -80,4 +80,20 @@ class ReportGeneratorFilterTest {
             assertThrows(IllegalArgumentException.class, () -> generator.snapshot(bad), bad);
         }
     }
+
+    @Test
+    void reportUrlsHaveQueryValuesRedacted() {
+        ReportGenerator g = new ReportGenerator(List::of, List::of, List::of,
+            () -> List.of(new CorsFinding(CorsFinding.IssueType.WILDCARD_ORIGIN, "c.example", "https://c.example/x?token=abc123", "GET")),
+            () -> List.of(new CloudAsset(CloudProvider.S3, "b", "https://b.s3.amazonaws.com/f?AWSAccessKeyId=AKIAIOSFODNN7HFXJMYQ&Signature=zz",
+                "https://c.example/?session=s3cr3t", "body")),
+            () -> List.of(new GraphQLEndpoint("c.example", "https://c.example/graphql?access_token=t0k", "path")));
+        ReportData d = g.snapshot("c.example");
+        String all = d.corsFindings.get(0).url + d.corsFindings.get(0).pocHtml + d.cloudAssets.get(0).url
+            + d.cloudAssets.get(0).sourceUrl + d.graphqlEndpoints.get(0).url;
+        for (String secret : new String[]{"abc123", "AKIAIOSFODNN7HFXJMYQ", "zz", "s3cr3t", "t0k"}) {
+            assertFalse(all.contains(secret), secret + " leaked: " + all);
+        }
+        assertTrue(d.cloudAssets.get(0).url.contains("AWSAccessKeyId=***"));
+    }
 }

@@ -13,6 +13,7 @@ public class AiAnalyzer {
     private final SettingsManager settings;
     private final Map<String, Pattern> maskPatternCache = new ConcurrentHashMap<>();
     private volatile Map<String, String> lastHostMap = Map.of();
+    private volatile Map<String, String> lastUnmaskMap = Map.of();
     private final Supplier<List<Endpoint>> endpointSupplier;
     private final Supplier<List<Technology>> techSupplier;
     private final Supplier<List<Secret>> secretSupplier;
@@ -61,7 +62,7 @@ public class AiAnalyzer {
         return buildUserPrompt(true, true, true, true, true, true);
     }
 
-    public String buildUserPrompt(boolean includeEndpoints, boolean includeTech, boolean includeSecrets,
+    public synchronized String buildUserPrompt(boolean includeEndpoints, boolean includeTech, boolean includeSecrets,
                                   boolean includeCors, boolean includeCloud, boolean includeGraphql) {
         boolean maskDomains = settings.isAiMaskDomains();
         boolean maskSecrets = settings.isAiMaskSecrets();
@@ -70,9 +71,14 @@ public class AiAnalyzer {
         // The real-host mapping stays local: it is used only to unmask the model's response
         // (see unmaskText) and must never be part of the prompt.
         Map<String, String> bucketMap = maskDomains ? buildBucketMap() : Collections.emptyMap();
-        Map<String, String> unmaskMap = new HashMap<>(hostMap);
-        unmaskMap.putAll(bucketMap);
-        lastHostMap = Map.copyOf(unmaskMap);
+        absorbedPlaceholders.clear();
+        lastHostMap = Map.copyOf(hostMap);
+        // Reverse map (placeholder -> real) for the response: placeholders are unique, so a
+        // bucket named like a host cannot overwrite the host's entry.
+        Map<String, String> reverse = new HashMap<>();
+        hostMap.forEach((real, placeholder) -> reverse.put(placeholder, real));
+        bucketMap.forEach((real, placeholder) -> reverse.put(placeholder, real));
+        lastUnmaskMap = Map.copyOf(reverse);
 
         StringBuilder sb = new StringBuilder();
         sb.append("# Target Reconnaissance & Security Findings Report\n\n");
@@ -219,12 +225,40 @@ public class AiAnalyzer {
             }
         }
 
+        if (!absorbedPlaceholders.isEmpty()) {
+            Map<String, String> withAbsorbed = new HashMap<>(lastUnmaskMap);
+            absorbedPlaceholders.forEach((real, placeholder) -> withAbsorbed.put(placeholder, real));
+            lastUnmaskMap = Map.copyOf(withAbsorbed);
+        }
         return sb.toString();
     }
 
     /**
      * Gathers all unique hosts from all data sources to build an OpSec host mapping dictionary.
      */
+    private static final Pattern IPV4_IN_TEXT =
+        Pattern.compile("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.]*\\d)");
+
+    /** Our own placeholder ranges (RFC 5737) must not be re-mapped. */
+    private static boolean isPlaceholderIp(String ip) {
+        return ip.startsWith("192.0.2.") || ip.startsWith("198.51.100.") || ip.startsWith("203.0.113.");
+    }
+
+    /**
+     * Registrable-looking parent of a host with 3+ labels: last two labels, or last three
+     * for "co.uk"-style suffixes. Heuristic (no public suffix list in the extension).
+     */
+    public static String parentDomain(String host) {
+        if (host == null || host.contains(":") || host.matches("[\\d.]+")) return null;
+        String[] l = host.split("\\.");
+        if (l.length < 3) return null;
+        boolean twoPartSuffix = l[l.length - 1].length() == 2
+            && Set.of("co", "com", "org", "net", "gov", "edu", "ac").contains(l[l.length - 2]);
+        int keep = twoPartSuffix ? 3 : 2;
+        if (l.length <= keep) return null;
+        return String.join(".", java.util.Arrays.copyOfRange(l, l.length - keep, l.length));
+    }
+
     /** With secret masking on, query strings (which often carry tokens) are left out. */
     private static String urlForPrompt(String url, boolean maskSecrets) {
         return maskSecrets ? GraphQLExtractor.withoutQuery(url) : url;
@@ -261,6 +295,16 @@ public class AiAnalyzer {
         return lastHostMap;
     }
 
+    /** Placeholder -> real value (hosts and buckets) from the last {@link #buildUserPrompt} call. */
+    public Map<String, String> getLastUnmaskMap() {
+        return lastUnmaskMap;
+    }
+
+    /** Puts real hosts and bucket names back into a response, using a placeholder -> real map. */
+    public String unmaskWith(String text, Map<String, String> placeholderToReal) {
+        return replaceInOnePass(text, placeholderToReal, "(?<![\\w-])", "(?![\\w-])");
+    }
+
     public Map<String, String> buildOpSecHostMap() {
         return buildOpSecHostMap(true, true, true, true, true, true);
     }
@@ -288,6 +332,23 @@ public class AiAnalyzer {
             for (GraphQLEndpoint g : graphqlSupplier.get()) { add.accept(g.host); add.accept(g.url); }
         if (cloudSupplier != null && cloudSupplier.get() != null)
             for (CloudAsset c : cloudSupplier.get()) { add.accept(c.url); add.accept(c.sourceUrl); }
+
+        // Parent domains, so sibling subdomains seen only in free text (sso.client.example
+        // next to a visited app.client.example) are absorbed into a placeholder too.
+        for (String h : new ArrayList<>(uniqueHosts)) {
+            String parent = parentDomain(h);
+            if (parent != null) uniqueHosts.add(parent);
+        }
+        // IPv4 literals that appear only inside free text (secret context, paths).
+        StringBuilder free = new StringBuilder();
+        if (secretSupplier != null && secretSupplier.get() != null)
+            for (Secret x : secretSupplier.get()) free.append(' ').append(x.context);
+        if (endpointSupplier != null && endpointSupplier.get() != null)
+            for (Endpoint e : endpointSupplier.get()) free.append(' ').append(e.path);
+        java.util.regex.Matcher ip = IPV4_IN_TEXT.matcher(free);
+        while (ip.find()) {
+            if (!isPlaceholderIp(ip.group())) uniqueHosts.add(ip.group());
+        }
 
         Map<String, String> hostMap = new HashMap<>();
         int ipCounter = 1;
@@ -327,9 +388,49 @@ public class AiAnalyzer {
      */
     public String maskText(String text, Map<String, String> hostMap) {
         // Not inside a longer token on the right; on the left, unmapped subdomain labels
-        // (e.g. "internal-admin." before a mapped "bank.example") are absorbed into the
-        // placeholder so they do not leak. The lazy prefix lets a mapped longer host win.
-        return replaceInOnePass(text, hostMap, "(?<![\\w.-])(?:[a-z0-9-]*[a-z][a-z0-9-]*\\.)*?", "(?![\\w-])");
+        // (e.g. "internal-admin." before a mapped "bank.example") must not leak. They get
+        // their own placeholder label (s1.target-1.local), remembered for unmasking. The
+        // lazy prefix lets a mapped longer host win.
+        if (text == null || text.isEmpty() || hostMap == null || hostMap.isEmpty()) return text;
+        Pattern p = alternation(hostMap.keySet(), "(?<![\\w.-])((?:[\\w-]+\\.)*?)", "(?![\\w-])");
+        Map<String, String> lower = lowerKeys(hostMap);
+        java.util.regex.Matcher m = p.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String prefix = m.group(1);
+            String key = m.group(2).toLowerCase(Locale.ROOT);
+            String placeholder = lower.getOrDefault(key, m.group(2));
+            if (!prefix.isEmpty()) {
+                String full = (prefix + key).toLowerCase(Locale.ROOT);
+                placeholder = absorbedPlaceholders.computeIfAbsent(full,
+                    k -> "s" + (absorbedPlaceholders.size() + 1) + "." + lower.getOrDefault(key, key));
+            }
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(placeholder));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** Unmapped subdomain (real, lower case) -> its placeholder, e.g. "evil.bank.example" -> "s1.target-1.local". */
+    private final Map<String, String> absorbedPlaceholders = new ConcurrentHashMap<>();
+
+    private Pattern alternation(java.util.Collection<String> keys, String before, String after) {
+        List<String> sorted = new ArrayList<>(keys);
+        sorted.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        StringBuilder sb = new StringBuilder(before).append("(");
+        for (int i = 0; i < sorted.size(); i++) {
+            if (i > 0) sb.append('|');
+            sb.append(Pattern.quote(sorted.get(i)));
+        }
+        sb.append(')').append(after);
+        if (maskPatternCache.size() > 32) maskPatternCache.clear();
+        return maskPatternCache.computeIfAbsent(sb.toString(), k -> Pattern.compile(k, Pattern.CASE_INSENSITIVE));
+    }
+
+    private static Map<String, String> lowerKeys(Map<String, String> map) {
+        Map<String, String> lower = new HashMap<>();
+        map.forEach((k, v) -> lower.put(k.toLowerCase(Locale.ROOT), v));
+        return lower;
     }
 
     /**
@@ -341,29 +442,15 @@ public class AiAnalyzer {
         Map<String, String> reverse = new HashMap<>();
         hostMap.forEach((real, masked) -> reverse.put(masked, real));
         // Placeholders are whole tokens: "target-1.local" must not match inside "target-11.local".
-        return replaceInOnePass(text, reverse, "(?<![\\w-])", "(?![\\w-])");
+        return unmaskWith(text, reverse);
     }
 
     private String replaceInOnePass(String text, Map<String, String> map, String before, String after) {
         if (text == null || text.isEmpty() || map == null || map.isEmpty()) {
             return text;
         }
-        List<String> keys = new ArrayList<>(map.keySet());
-        keys.sort((a, b) -> Integer.compare(b.length(), a.length()));
-        StringBuilder alternation = new StringBuilder(before).append("(");
-        for (int i = 0; i < keys.size(); i++) {
-            if (i > 0) alternation.append('|');
-            alternation.append(Pattern.quote(keys.get(i)));
-        }
-        alternation.append(')').append(after);
-
-        if (maskPatternCache.size() > 32) maskPatternCache.clear();
-        Pattern p = maskPatternCache.computeIfAbsent(alternation.toString(),
-            k -> Pattern.compile(k, Pattern.CASE_INSENSITIVE));
-
-        Map<String, String> lower = new HashMap<>();
-        map.forEach((k, v) -> lower.put(k.toLowerCase(Locale.ROOT), v));
-
+        Pattern p = alternation(map.keySet(), before, after);
+        Map<String, String> lower = lowerKeys(map);
         java.util.regex.Matcher m = p.matcher(text);
         StringBuilder out = new StringBuilder();
         while (m.find()) {

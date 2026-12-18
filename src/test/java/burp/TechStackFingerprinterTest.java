@@ -118,7 +118,9 @@ class TechStackFingerprinterTest {
     }
 
     @Test
-    void headersAndCookiesWorkWithEmptyBody() {
+    // Unit test of detect() only; the handler regression (empty body used to return early)
+    // is PassiveHandlersTest.techFromHeadersAndCookiesIsFoundOnBodylessResponse.
+    void detectFindsHeaderAndCookieTechWithEmptyBody() {
         List<Technology> found = fingerprinter.detect("c.example",
             List.of("X-Powered-By: PHP/8.1.2", "Set-Cookie: PHPSESSID=abc"), "", List.of("PHPSESSID"));
         assertNotNull(find(found, "PHP"));

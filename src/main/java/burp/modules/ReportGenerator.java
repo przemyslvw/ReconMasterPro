@@ -72,18 +72,25 @@ public class ReportGenerator {
         }
         if (target.isEmpty()) {
             return new ReportData(ALL_HOSTS_LABEL,
-                endpointSupplier.get(), techSupplier.get(),
-                secretSupplier.get(), corsSupplier.get(),
-                cloudSupplier.get(), graphqlSupplier.get());
+                endpointSupplier.get(), techSupplier.get(), secretSupplier.get(),
+                forReport(corsSupplier.get(), UrlRedaction::forReport),
+                forReport(cloudSupplier.get(), UrlRedaction::forReport),
+                forReport(graphqlSupplier.get(), UrlRedaction::forReport));
         }
         return new ReportData(target,
             filter(endpointSupplier.get(), e -> e.host, target),
             filter(techSupplier.get(),     t -> t.host, target),
             filter(secretSupplier.get(),   s -> s.host, target),
-            filter(corsSupplier.get(),     c -> c.host, target),
+            forReport(filter(corsSupplier.get(), c -> c.host, target), UrlRedaction::forReport),
             // A bucket is third-party by nature: keep it when it was referenced from the target.
-            filter(cloudSupplier.get(),    a -> normalizeHost(a.sourceUrl), target),
-            filter(graphqlSupplier.get(),  g -> g.host, target));
+            forReport(filter(cloudSupplier.get(), a -> normalizeHost(a.sourceUrl), target), UrlRedaction::forReport),
+            forReport(filter(graphqlSupplier.get(), g -> g.host, target), UrlRedaction::forReport));
+    }
+
+    /** Report copies with credential-bearing query values replaced (see UrlRedaction). */
+    private static <T> List<T> forReport(List<T> items, Function<T, T> copy) {
+        if (items == null) return List.of();
+        return items.stream().map(copy).collect(Collectors.toList());
     }
 
     private static <T> List<T> filter(List<T> items, Function<T, String> hostOf, String target) {

@@ -67,4 +67,19 @@ class PassiveHandlersTest {
         assertEquals(2, found.stream().filter(s -> s.type.startsWith("AWS")).count(), "Distinct secrets lost: " + found.size());
         assertTrue(found.stream().allMatch(s -> !s.url.contains("SECRET123")), "Query string leaked into Secret.url");
     }
+
+    @Test
+    void restDataResponseIsNotGraphQLWithoutRequestSignal() throws Exception {
+        List<burp.models.GraphQLEndpoint> found = new CopyOnWriteArrayList<>();
+        GraphQLExtractor g = new GraphQLExtractor(found::add, (ep, schema) -> {});
+
+        HttpRequest rest = Fakes.request("a.example", "GET", "https://a.example/api/users/5", "/api/users/5");
+        Fakes.deliver(g, Fakes.response(rest, 200, Fakes.headers("Content-Type", "application/json"), "{\"data\":{\"id\":5}}"));
+        HttpRequest gql = Fakes.request("a.example", "POST", "https://a.example/graphql", "/graphql");
+        Fakes.deliver(g, Fakes.response(gql, 200, Fakes.headers("Content-Type", "application/json"), "{\"data\":{\"me\":{\"id\":5}}}"));
+        Fakes.drain(g);
+
+        assertEquals(1, found.size(), "Only the /graphql call is GraphQL: " + found.size());
+        assertEquals("https://a.example/graphql", found.get(0).url);
+    }
 }

@@ -125,7 +125,7 @@ public class EndpointDiscovery extends AbstractReconHandler {
     private void extractJsonPaths(String json, Set<String> out) {
         Matcher m = JSON_URL_RE.matcher(json);
         while (m.find()) {
-            out.add(m.group(1));
+            out.add(m.group(1).split("[?#]", 2)[0]);   // path only: query values can be tokens
         }
     }
 }

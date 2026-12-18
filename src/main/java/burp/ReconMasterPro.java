@@ -32,6 +32,7 @@ public class ReconMasterPro implements BurpExtension {
     }
 
     private final java.util.function.Supplier<DatabaseManager> dbFactory;
+    private final java.util.function.Supplier<DatabaseManager> fallbackDbFactory;
 
     public ReconMasterPro() {
         this(DatabaseManager::forProduction);
@@ -39,7 +40,13 @@ public class ReconMasterPro implements BurpExtension {
 
     /** Tests pass an in-memory database so they never touch ~/.reconmaster. */
     ReconMasterPro(java.util.function.Supplier<DatabaseManager> dbFactory) {
+        this(dbFactory, () -> new DatabaseManager(":memory:"));
+    }
+
+    ReconMasterPro(java.util.function.Supplier<DatabaseManager> dbFactory,
+                   java.util.function.Supplier<DatabaseManager> fallbackDbFactory) {
         this.dbFactory = dbFactory;
+        this.fallbackDbFactory = fallbackDbFactory;
     }
 
     @Override
@@ -190,7 +197,7 @@ public class ReconMasterPro implements BurpExtension {
                 "). Using an in-memory timeline for this session; other modules are unaffected.");
         }
         try {
-            DatabaseManager mem = new DatabaseManager(":memory:");
+            DatabaseManager mem = fallbackDbFactory.get();
             mem.initialize();
             return mem;
         } catch (Exception | LinkageError e) {   // LinkageError: SQLite native library missing
@@ -202,7 +209,7 @@ public class ReconMasterPro implements BurpExtension {
     private static void stopQuietly(String component, Runnable step) {
         try {
             step.run();
-        } catch (Exception e) {
+        } catch (Throwable e) {   // unload must reach every step, whatever one of them throws
             if (api != null) {
                 api.logging().logToError("[ReconMaster] Unload: " + component + " shutdown failed: " + e);
             }
