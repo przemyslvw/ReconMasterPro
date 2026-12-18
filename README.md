@@ -45,6 +45,18 @@ Enable **Mask Secrets** and **Mask Domains** in Settings to anonymize sensitive 
 - **DeepSeek** — deepseek-chat, deepseek-reasoner
 - **Ollama (Local)** — llama3, mistral, codellama, and any locally hosted model
 
+## Burp Scanner integration (Professional)
+
+On Burp Suite Professional the extension also registers Scanner checks, so findings appear as
+issues in Burp's issue list next to its own:
+
+- **Passive check** - CORS misconfigurations, exposed secrets (redacted), components with known
+  CVEs (only when the version is known), cloud storage references. It never sends requests.
+- **Active check** - CORS origin probes and GraphQL introspection, only when **Active scanning**
+  is enabled in the extension settings.
+
+On Burp Suite Community Edition these checks are not registered; all panels work as before.
+
 ## Requirements
 * Java 17+ (JDK runtime)
 * Burp Suite 2023.1.1+ (Minimum version supporting the Montoya API)
@@ -62,7 +74,7 @@ Enable **Mask Secrets** and **Mask Domains** in Settings to anonymize sensitive 
    mvn clean package
    ```
 2. In Burp Suite: **Extensions** → **Installed** → **Add**
-3. Select extension type **Java** and choose the shaded JAR: `target/reconmaster-pro-1.0.2-jar-with-dependencies.jar`
+3. Select extension type **Java** and choose the shaded JAR: `target/reconmaster-pro-1.1.0-jar-with-dependencies.jar`
 
 ## Configuration
 Open Burp's **Settings** window and search for **ReconMaster** (or click **Provider & API key settings...** in the AI Assistant tab):
@@ -70,9 +82,9 @@ Open Burp's **Settings** window and search for **ReconMaster** (or click **Provi
 | Setting | Default | Description |
 |---------|---------|-------------|
 | Entropy threshold | 4.0 | Sensitivity limit for the secrets detection scanner |
-| Active scanning | Off | Run active target endpoint discovery probes |
+| Active scanning | Off | Burp Scanner (Professional): run CORS origin probes and GraphQL introspection as active checks |
 | Timeline window | 60 min | Time window for active changes analysis |
-| Export format | JSON | Default report export format |
+| Export format | HTML | Default report export format |
 | AI Provider | Burp AI | AI backend for the AI Analyst (`BURP_AI`, `GOOGLE`, `DEEPSEEK`, `LOCAL`) |
 | AI Model | gemini-3.5-flash-lite | Model name sent to third-party providers (ignored for Burp AI) |
 | AI API Key | — | Your API key for the selected cloud provider |

@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 public class CorsHunter extends AbstractReconHandler {
 
-    private static final List<String> PROBE_ORIGINS = List.of(
+    public static final List<String> PROBE_ORIGINS = List.of(
         "https://evil.attacker.com",
         "null",
         "https://evil.%s",
@@ -115,7 +115,7 @@ public class CorsHunter extends AbstractReconHandler {
      * Lower-cased header name to value. Montoya's headers() holds only headers (no status
      * line), so every entry counts - the first header is often Access-Control-Allow-Origin.
      */
-    static Map<String, String> headerMap(List<HttpHeader> headers) {
+    public static Map<String, String> headerMap(List<HttpHeader> headers) {
         Map<String, String> map = new LinkedHashMap<>();
         for (HttpHeader h : headers) {
             map.putIfAbsent(h.name().trim().toLowerCase(java.util.Locale.ROOT), h.value().trim());

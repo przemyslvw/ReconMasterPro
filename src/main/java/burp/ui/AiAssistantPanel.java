@@ -206,7 +206,11 @@ public class AiAssistantPanel extends JPanel {
         String destination = aiDestination(provider);
         if (provider == AiProvider.LOCAL && isLoopback(destination)) return true;
 
-        String consentKey = provider.name() + "|" + destination;
+        // Consent covers the masking state shown in the dialog: turning masking off later
+        // must ask again before unmasked data is sent.
+        String consentKey = provider.name() + "|" + destination
+            + "|maskSecrets=" + settings.isAiMaskSecrets()
+            + "|maskHosts=" + settings.isAiMaskDomains();
         if (consentKey.equals(settings.getAiTransferConsent())) return true;
 
         String message = "<html><body style='width:380px'>" +

@@ -101,6 +101,9 @@ public class ReconMasterPro implements BurpExtension {
             secretsScanner.setEntropyThreshold(settings.getEntropyThreshold());
             api.http().registerHttpHandler(secretsScanner);
 
+            // Burp Scanner issues on Professional only; Community keeps the panels above.
+            burp.scanner.ScanChecks.registerIfProfessional(api, settings, secretsScanner, fingerprinter);
+
             CloudAssetsPanel cloudAssetsPanel = new CloudAssetsPanel(api);
             cloudAggregator = new CloudAssetsAggregator(cloudAssetsPanel::addAsset);
             cloudAssetsPanel.setAggregator(cloudAggregator);

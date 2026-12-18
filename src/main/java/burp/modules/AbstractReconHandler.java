@@ -39,7 +39,7 @@ public abstract class AbstractReconHandler implements HttpHandler {
      */
     static final int QUEUE_CAPACITY = 256;
     /** Bodies above this size are not analysed passively (memory and regex time). */
-    static final int MAX_BODY_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_BODY_BYTES = 10 * 1024 * 1024;
 
     protected final ExecutorService executor;
     protected final String moduleName;
