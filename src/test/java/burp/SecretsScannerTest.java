@@ -222,6 +222,20 @@ class SecretsScannerTest {
     }
 
     @Test
+    void keyInJsonStringWithEscapedLineBreaksIsNotInNeighbourContext() {
+        // Service-account JSON: the PEM line breaks are the two characters backslash and n.
+        // The AWS key comes first, so its context window reaches into the key material.
+        String body = "{\"api_key\":\"AKIAIOSFODNN7HFXJMYQ\",\"private_key\":\"-----BEGIN PRIVATE KEY-----"
+            + "\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\\nAgEAAoIBAQC7VJTUt9Us8cKj\\n-----END PRIVATE KEY-----\\n\"}";
+        List<Secret> found = scanner.scan("h", "/u", body);
+        assertTrue(found.stream().anyMatch(s -> s.fullValue.startsWith("AKIA")), found.toString());
+        for (Secret s : found) {
+            assertFalse(s.context.contains("MIIEvQ"), s.type + ": " + s.context);
+            assertFalse(s.context.contains("AgEAAoIBAQC7VJTUt9Us8cKj"), s.type + ": " + s.context);
+        }
+    }
+
+    @Test
     void neighbouringSecretCutByWindowDoesNotLeakFragment() {
         String aws = "AKIAIOSFODNN7HFXJMYQ";
         String gh = "ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z5A";

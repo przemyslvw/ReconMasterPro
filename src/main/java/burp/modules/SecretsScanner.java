@@ -126,7 +126,12 @@ public class SecretsScanner extends AbstractReconHandler {
         "[\"'\\s]*[=:][\"'\\s]*([\"']?)([a-zA-Z0-9+/=_\\-\\.]{20,128})\\1"
     );
 
-    private static final Pattern PEM_BODY = Pattern.compile("(?:(?!-----)[A-Za-z0-9+/=\\s:,._-])+");
+    /**
+     * PEM body: base64, whitespace and header characters. Also escaped line breaks and slashes
+     * ({@code \\n}, {@code \\r}, {@code \\t}, {@code \\/}), because keys inside JSON or JS
+     * strings (e.g. a service-account "private_key") carry their line breaks escaped.
+     */
+    private static final Pattern PEM_BODY = Pattern.compile("(?:(?!-----)(?:[A-Za-z0-9+/=\\s:,._-]|\\\\[nrt/]))+");
 
     private volatile double entropyThreshold = 4.0;
     private static final int CONTEXT_RADIUS = 60;
@@ -319,7 +324,9 @@ public class SecretsScanner extends AbstractReconHandler {
 
     /** Key material (multi-line or long) shows nothing; a token shows its usual redacted form. */
     private static String redactedForm(String v) {
-        return v.contains("\n") || v.length() > 200 ? "[key material redacted]" : Secret.redact(v.strip());
+        // Key material also when its line breaks are escaped (PEM inside a JSON or JS string).
+        boolean keyMaterial = v.contains("\n") || v.contains("\\n") || v.length() > 200;
+        return keyMaterial ? "[key material redacted]" : Secret.redact(v.strip());
     }
 
     /** Window starts with a suffix or ends with a prefix (>= 4 chars) of the secret: redact it. */
