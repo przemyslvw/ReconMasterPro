@@ -155,6 +155,38 @@ public class AiAnalyzerTest {
     }
 
     @Test
+    void corsProbeOriginStaysReadableWhileTargetIsPseudonymised() {
+        settings.setAiMaskDomains(true);
+        CorsFinding f = new CorsFinding(CorsFinding.IssueType.REFLECTED_ORIGIN_CREDENTIALS,
+            "shop.client.example", "https://shop.client.example/api/cors", "GET");
+        f.testedOrigin = "https://evil.attacker.com";
+        f.responseAcao = "https://evil.attacker.com";
+        f.responseAcac = "true";
+        corsFindings.add(f);
+
+        String prompt = analyzer.buildUserPrompt();
+
+        assertFalse(prompt.contains("shop.client.example"), prompt);
+        assertTrue(prompt.contains("| https://evil.attacker.com | https://evil.attacker.com |"), prompt);
+    }
+
+    @Test
+    void targetNameInsideProbeOriginIsStillMasked() {
+        settings.setAiMaskDomains(true);
+        CorsFinding f = new CorsFinding(CorsFinding.IssueType.REFLECTED_ORIGIN,
+            "shop.client.example", "https://shop.client.example/api/cors", "GET");
+        f.testedOrigin = "https://shop.client.example.evil.attacker.com";
+        f.responseAcao = "https://shop.client.example.evil.attacker.com";
+        corsFindings.add(f);
+
+        String prompt = analyzer.buildUserPrompt();
+
+        assertFalse(prompt.contains("shop.client.example"), prompt);
+        assertFalse(prompt.contains("client.example"), prompt);
+        assertTrue(prompt.contains(".evil.attacker.com"), prompt);
+    }
+
+    @Test
     void hasFindingsIsFalseWhenEverySelectedModuleIsEmpty() {
         assertFalse(analyzer.hasFindings(true, true, true, true, true, true));
     }

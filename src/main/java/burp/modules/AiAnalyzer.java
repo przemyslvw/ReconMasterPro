@@ -456,9 +456,17 @@ public class AiAnalyzer {
             for (Secret x : secretSupplier.get()) free.append(' ').append(x.context);
         if (endpointSupplier != null && endpointSupplier.get() != null)
             for (Endpoint e : endpointSupplier.get()) free.append(' ').append(e.path);
-        if (corsSupplier != null && corsSupplier.get() != null)
-            for (CorsFinding c : corsSupplier.get()) free.append(' ').append(c.responseAcao).append(' ').append(c.testedOrigin);
         uniqueHosts.addAll(hostsInText(free.toString()));
+        // CORS header values: the probe's own attacker origin (evil.attacker.com) is not target
+        // data. Pseudonymising it as target-N.local would tell the model the server trusts its
+        // own host and hide a reflected origin. A target name embedded in a probe origin
+        // (target.example.evil.attacker.com) is still masked by maskText.
+        StringBuilder corsText = new StringBuilder();
+        if (corsSupplier != null && corsSupplier.get() != null)
+            for (CorsFinding c : corsSupplier.get()) corsText.append(' ').append(c.responseAcao).append(' ').append(c.testedOrigin);
+        for (String h : hostsInText(corsText.toString())) {
+            if (!isProbeOriginHost(h)) uniqueHosts.add(h);
+        }
 
         Map<String, String> hostMap = new HashMap<>();
         int ipCounter = 1;
@@ -583,6 +591,14 @@ public class AiAnalyzer {
         return all;
     }
 
+
+    /** Host of the attacker origins CorsHunter sends ({@link CorsHunter#PROBE_ORIGINS}). */
+    static boolean isProbeOriginHost(String host) {
+        String h = lower(host);
+        return h.equals(PROBE_ATTACKER_DOMAIN) || h.endsWith("." + PROBE_ATTACKER_DOMAIN);
+    }
+
+    private static final String PROBE_ATTACKER_DOMAIN = "attacker.com";
 
     private boolean isIpAddress(String host) {
         if (host == null) return false;
