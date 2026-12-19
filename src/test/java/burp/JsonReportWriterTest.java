@@ -60,6 +60,20 @@ class JsonReportWriterTest {
     }
 
     @Test
+    void linkedEndpointStatusIsNullNotMinusOne() {
+        Endpoint linked = new Endpoint("example.com", "GET", "/admin/export", Endpoint.STATUS_UNKNOWN);
+        Endpoint seen = new Endpoint("example.com", "GET", "/api/users", 200);
+        ReportData data = new ReportData("example.com",
+            List.of(linked, seen), List.of(), List.of(), List.of(), List.of(), List.of());
+
+        com.google.gson.JsonArray eps = com.google.gson.JsonParser.parseString(JsonReportWriter.write(data))
+            .getAsJsonObject().getAsJsonArray("endpoints");
+        assertTrue(eps.get(0).getAsJsonObject().get("statusCode").isJsonNull(), eps.toString());
+        assertEquals(200, eps.get(1).getAsJsonObject().get("statusCode").getAsInt());
+        assertEquals("/admin/export", eps.get(0).getAsJsonObject().get("path").getAsString());
+    }
+
+    @Test
     void secretValueRedactedInOutput() {
         Secret s = new Secret("AWS Key", "CRITICAL",
             "AKIAIOSFODNN7EXAMPLE", "context", "example.com",
