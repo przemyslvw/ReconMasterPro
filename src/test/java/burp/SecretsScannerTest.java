@@ -284,6 +284,22 @@ class SecretsScannerTest {
             () -> "text around a scheme must not be read as a connection string: " + found);
     }
 
+    /** Test 0004: "apiKey: this.webWidgetAPIKey" in Chatwoot's dashboard bundle. */
+    @Test
+    void codeExpressionAfterKeyIsNotASecret() {
+        // Both values have entropy above the default 4.0 threshold, like the one seen (4.08).
+        String body = "e.channel.provider_config={api_key:this.webWidgetInboxAPIKey,secret_key:e.inbox.hmacSecretKeyJWT};";
+        List<Secret> found = scanner.scan("chat.example", "/dashboard.js", body);
+        assertTrue(found.isEmpty(), () -> "code read as a secret: " + found);
+    }
+
+    @Test
+    void dottedTokensAreStillSecrets() {
+        String body = "access_token = \"ya29.a0AfH6SMBx3kQ9Lp2Zr7Tn4Vw8YdE1cF\"";
+        List<Secret> found = scanner.scan("api.example", "/cfg.js", body);
+        assertTrue(found.stream().anyMatch(s -> s.fullValue.startsWith("ya29.")), () -> found.toString());
+    }
+
     @Test
     void credentialsWithSubDelimitersInPasswordAreStillFound() {
         String body = "url: \"https://deploy:p,a;ss(w)rd!@ci.acme.io/hook\"";

@@ -246,6 +246,8 @@ public class SecretsScanner extends AbstractReconHandler {
             if (value == null || value.isEmpty()) continue;
             if (isFiltered(value)) continue;
 
+            if (isCodeExpression(value)) continue;
+
             double entropy = EntropyCalculator.calculate(value);
             if (entropy < entropyThreshold) continue;
 
@@ -306,6 +308,28 @@ public class SecretsScanner extends AbstractReconHandler {
         if (value.matches("#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?")) return true;
 
         return false;
+    }
+
+    private static final Pattern CODE_EXPRESSION =
+        Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]{0,63}(?:\\.[A-Za-z_$][A-Za-z0-9_$]{0,63})+");
+
+    /**
+     * Member access in code, not a value: {@code apiKey: this.webWidgetAPIKey} in a bundle
+     * (Chatwoot dashboard). A JWT also has dots, but starts with "eyJ" and is left alone.
+     */
+    static boolean isCodeExpression(String value) {
+        if (value.startsWith("eyJ") || !CODE_EXPRESSION.matcher(value).matches()) return false;
+        String first = value.substring(0, value.indexOf('.'));
+        if (Set.of("this", "self", "window", "process", "globalThis", "document", "config", "options",
+                "props", "state", "env", "settings").contains(first)) {
+            return true;
+        }
+        // Every part a camelCase or snake_case word, digits only at its end: "e.channel.apiKey",
+        // "store.getters.token". Tokens with dots mix digits in ("ya29.a0AfH6SM...").
+        for (String part : value.split("\\.")) {
+            if (!part.matches("[a-z_$]+(?:[A-Z][a-z_$]+|[A-Z]+(?![a-z]))*[0-9]*")) return false;
+        }
+        return true;
     }
 
     /**
