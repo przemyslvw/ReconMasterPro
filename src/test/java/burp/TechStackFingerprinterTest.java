@@ -125,4 +125,129 @@ class TechStackFingerprinterTest {
             List.of("X-Powered-By: PHP/8.1.2", "Set-Cookie: PHPSESSID=abc"), "", List.of("PHPSESSID"));
         assertNotNull(find(found, "PHP"));
     }
+
+    // ── Regression: real sites (test 0003) ───────────────────────────
+
+    private Set<String> names(List<String> headers, String body, List<String> cookies) {
+        Set<String> out = new HashSet<>();
+        for (Technology t : fingerprinter.detectAll("example.com", headers, body, cookies)) out.add(t.name);
+        return out;
+    }
+
+    private Technology tech(String name, List<String> headers, String body, List<String> cookies) {
+        return fingerprinter.detectAll("example.com", headers, body, cookies).stream()
+            .filter(t -> t.name.equals(name)).findFirst().orElse(null);
+    }
+
+    /** baluarte.pl (Next.js): "ng-app" inside "#catalog-training-app" in JSON-LD. */
+    @Test
+    void angularIsNotDetectedFromWordsEndingInNgApp() {
+        String body = "<script type=\"application/ld+json\">{\"@id\":\"https://acme.example/#catalog-training-app\"}</script>";
+        assertFalse(names(List.of(), body, List.of()).contains("Angular"));
+    }
+
+    /** Review round 1: text inside another attribute's value, and '<' as a JS operator. */
+    @Test
+    void attributePatternsIgnoreAttributeValuesAndScriptOperators() {
+        assertFalse(names(List.of(), "<meta name=\"description\" content=\"How ng-app works in legacy apps\">", List.of())
+            .contains("Angular"));
+        assertFalse(names(List.of(), "<a title='data-reactroot explained' href=\"/x\">x</a>", List.of()).contains("React"));
+        assertFalse(names(List.of(), "for(var i=0;i<n;i++)console.warn(\"found ng-app in string\");", List.of())
+            .contains("Angular"));
+        assertFalse(names(List.of(), "if(a<b){var attrs=\"id class data-reactroot data-v\";}", List.of()).contains("React"));
+    }
+
+    @Test
+    void attributePatternsAreFastOnLargeScripts() {
+        String js = "for(var i=0;i<n;i++){x[i]=\"a b c\"}".repeat(20000) + "<div id=a class='b c'";
+        long t0 = System.nanoTime();
+        names(List.of(), js, List.of());
+        assertTrue(System.nanoTime() - t0 < 2_000_000_000L, "detection took too long on a large script");
+    }
+
+    @Test
+    void angularIsDetectedFromNgAppAttribute() {
+        assertTrue(names(List.of(), "<html ng-app=\"shop\"><body></body></html>", List.of()).contains("Angular"));
+        assertTrue(names(List.of(), "<div class=\"x\" data-ng-app>", List.of()).contains("Angular"));
+    }
+
+    /** Chatwoot bundle: a session-replay library lists React attribute names to ignore. */
+    @Test
+    void reactIsNotDetectedFromAttributeNameInScript() {
+        String js = "var vs=new Set([\"id\",\"class\",\"data-reactid\",\"data-react-checksum\",\"data-reactroot\"]);";
+        assertFalse(names(List.of(), js, List.of()).contains("React"));
+    }
+
+    @Test
+    void reactIsDetectedFromReactRootAttribute() {
+        assertTrue(names(List.of(), "<div id=\"app\" data-reactroot=\"\"><p>x</p></div>", List.of()).contains("React"));
+    }
+
+    @Test
+    void docusaurusWithVersionFromGeneratorMeta() {
+        Technology t = tech("Docusaurus", List.of(), "<meta name=\"generator\" content=\"Docusaurus v3.10.1\">", List.of());
+        assertNotNull(t);
+        assertEquals("3.10.1", t.version);
+    }
+
+    /** Review round 1: react-helmet adds attributes before name; content may come first. */
+    @Test
+    void generatorMetaInAnyAttributeOrder() {
+        Technology a = tech("Docusaurus", List.of(), "<meta data-rh=\"true\" name=\"generator\" content=\"Docusaurus v3.10.1\">", List.of());
+        assertNotNull(a);
+        assertEquals("3.10.1", a.version);
+        Technology b = tech("Docusaurus", List.of(), "<meta content='Docusaurus v2.4.3' name='generator'/>", List.of());
+        assertNotNull(b);
+        assertEquals("2.4.3", b.version);
+        assertTrue(names(List.of(), "<meta content=\"Next.js\" name=\"generator\">", List.of()).contains("Next.js"));
+    }
+
+    @Test
+    void nuxtFromAssetsOrState() {
+        assertTrue(names(List.of(), "<script src=\"/_nuxt/entry.abc123.js\"></script>", List.of()).contains("Nuxt"));
+        assertTrue(names(List.of(), "<script>window.__NUXT__ = {}</script>", List.of()).contains("Nuxt"));
+    }
+
+    @Test
+    void nextJsFromGeneratorMetaOrAssets() {
+        assertTrue(names(List.of(), "<meta name=\"generator\" content=\"Next.js\"/>", List.of()).contains("Next.js"));
+        assertTrue(names(List.of(), "<script src=\"/_next/static/chunks/main.js\"></script>", List.of()).contains("Next.js"));
+    }
+
+    @Test
+    void cloudflareFromServerHeaderOrCookie() {
+        assertTrue(names(List.of("Server: cloudflare", "CF-RAY: a6c5811a9f292f91-WAW"), "", List.of()).contains("Cloudflare"));
+        assertTrue(names(List.of(), "", List.of("__cf_bm")).contains("Cloudflare"));
+        assertFalse(names(List.of("Server: nginx"), "", List.of("cf_session")).contains("Cloudflare"));
+    }
+
+    @Test
+    void chatwootWithVersionFromConfig() {
+        String body = "<script>window.chatwootConfig = {\"hostURL\":\"https://chat.acme.example\","
+            + "\"FACEBOOK_API_VERSION\":\"v18.0\",\"APP_VERSION\":\"4.20.3\",\"VAPID_PUBLIC_KEY\":\"x\"}</script>";
+        Technology t = tech("Chatwoot", List.of(), body, List.of("_chatwoot_session"));
+        assertNotNull(t);
+        assertEquals("4.20.3", t.version);
+    }
+
+    /** Review round 1: the version must come from chatwootConfig's own script. */
+    @Test
+    void chatwootVersionIsNotTakenFromAnotherScript() {
+        String body = "<script>window.chatwootConfig = {\"a\":1};</script>"
+            + "<script>var other={\"APP_VERSION\":\"9.9.9\"}</script>";
+        Technology t = tech("Chatwoot", List.of(), body, List.of());
+        assertNotNull(t);
+        assertNull(t.version, "version from an unrelated script: " + t.version);
+    }
+
+    @Test
+    void appVersionAloneIsNotChatwoot() {
+        assertFalse(names(List.of(), "{\"APP_VERSION\":\"1.2.3\"}", List.of()).contains("Chatwoot"));
+    }
+
+    @Test
+    void odooAndRailsFromPageMarkers() {
+        assertTrue(names(List.of(), "<script>odoo.__session_info__ = {\"is_admin\": false}</script>", List.of()).contains("Odoo"));
+        assertTrue(names(List.of(), "<meta name=\"csrf-param\" content=\"authenticity_token\" />", List.of()).contains("Ruby on Rails"));
+    }
 }

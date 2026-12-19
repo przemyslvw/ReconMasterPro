@@ -26,7 +26,7 @@
     "bodyPatterns": [
       "react[/\\-]([\\d]+\\.[\\d]+\\.[\\d]+)(\\.min)?\\.js",
       "__REACT_DEVTOOLS_GLOBAL_HOOK__",
-      "data-reactroot"
+      "<[a-z][a-z0-9-]*(?:\\s+[a-z_:][-a-z0-9_:.]*(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'=<>`]+))?){0,40}\\s+data-reactroot(?=[\\s=>/])"
     ],
     "cookiePatterns": []
   },
@@ -48,7 +48,7 @@
     "bodyPatterns": [
       "angular[/\\-]([\\d]+\\.[\\d]+\\.[\\d]+)(\\.min)?\\.js",
       "ng-version=\"([\\d.]+)\"",
-      "ng-app"
+      "<[a-z][a-z0-9-]*(?:\\s+[a-z_:][-a-z0-9_:.]*(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'=<>`]+))?){0,40}\\s+(?:data-)?ng-app(?=[\\s=>/])"
     ],
     "cookiePatterns": []
   },
@@ -178,5 +178,84 @@
     "cookiePatterns": [
       "ASP.NET_SessionId"
     ]
+  },
+  {
+    "name": "Next.js",
+    "category": "JavaScript Framework",
+    "headerPatterns": [
+      "X-Powered-By: Next\\.js"
+    ],
+    "bodyPatterns": [
+      "<meta\\s[^>]{0,300}?name\\s*=\\s*[\"']generator[\"'][^>]{0,300}?content\\s*=\\s*[\"']Next\\.js",
+      "<meta\\s[^>]{0,300}?content\\s*=\\s*[\"']Next\\.js[\"'][^>]{0,300}?name\\s*=\\s*[\"']generator[\"']",
+      "/_next/static/",
+      "__NEXT_DATA__"
+    ],
+    "cookiePatterns": []
+  },
+  {
+    "name": "Nuxt",
+    "category": "JavaScript Framework",
+    "headerPatterns": [],
+    "bodyPatterns": [
+      "/_nuxt/",
+      "window\\.__NUXT__\\s*=",
+      "<div id=\"__nuxt\""
+    ],
+    "cookiePatterns": []
+  },
+  {
+    "name": "Docusaurus",
+    "category": "Static Site Generator",
+    "headerPatterns": [],
+    "bodyPatterns": [
+      "<meta\\s[^>]{0,300}?name\\s*=\\s*[\"']generator[\"'][^>]{0,300}?content\\s*=\\s*[\"']Docusaurus v([\\d.]+)",
+      "<meta\\s[^>]{0,300}?content\\s*=\\s*[\"']Docusaurus v([\\d.]+)[\"'][^>]{0,300}?name\\s*=\\s*[\"']generator[\"']"
+    ],
+    "cookiePatterns": []
+  },
+  {
+    "name": "Cloudflare",
+    "category": "CDN / WAF",
+    "headerPatterns": [
+      "^Server: cloudflare",
+      "^CF-RAY: "
+    ],
+    "bodyPatterns": [],
+    "cookiePatterns": [
+      "^__cf_bm$",
+      "^cf_clearance$"
+    ]
+  },
+  {
+    "name": "Chatwoot",
+    "category": "Customer Support",
+    "headerPatterns": [],
+    "bodyPatterns": [
+      "chatwootConfig\\s*=\\s*\\{[^<]{0,8000}?\"APP_VERSION\":\\s*\"([\\d.]+)\"",
+      "window\\.chatwootConfig\\s*=",
+      "chatwootSDK\\.run\\("
+    ],
+    "cookiePatterns": [
+      "^_chatwoot_session$"
+    ]
+  },
+  {
+    "name": "Odoo",
+    "category": "ERP",
+    "headerPatterns": [],
+    "bodyPatterns": [
+      "odoo\\.__session_info__\\s*="
+    ],
+    "cookiePatterns": []
+  },
+  {
+    "name": "Ruby on Rails",
+    "category": "Ruby Framework",
+    "headerPatterns": [],
+    "bodyPatterns": [
+      "<meta name=\"csrf-param\" content=\"authenticity_token\""
+    ],
+    "cookiePatterns": []
   }
 ]
