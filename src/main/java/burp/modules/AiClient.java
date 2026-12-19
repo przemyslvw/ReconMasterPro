@@ -342,13 +342,29 @@ public class AiClient {
 
     /** Production transport: Burp's HTTP stack with upstream TLS verification. */
     static final class BurpHttpTransport implements HttpTransport {
+
+        /**
+         * {@code httpRequestFromUrl} fills in a browser's navigation headers (Chrome User-Agent,
+         * {@code Accept: text/html}, {@code Sec-Fetch-*}). An API call keeps only Host and says
+         * what it is.
+         */
+        static HttpRequest apiRequest(HttpRequest fromUrl) {
+            java.util.List<burp.api.montoya.http.message.HttpHeader> browser = fromUrl.headers().stream()
+                .filter(h -> !h.name().equalsIgnoreCase("Host"))
+                .toList();
+            HttpRequest request = browser.isEmpty() ? fromUrl : fromUrl.withRemovedHeaders(browser);
+            return request
+                .withHeader("Accept", "application/json")
+                .withHeader("User-Agent", "ReconMasterPro");
+        }
+
         @Override
         public Response post(String url, String body, Map<String, String> headers, long timeoutMillis)
                 throws IOException {
             MontoyaApi api = ReconMasterPro.api;
             if (api == null) throw new IOException("Burp API not initialised");
 
-            HttpRequest request = HttpRequest.httpRequestFromUrl(url)
+            HttpRequest request = apiRequest(HttpRequest.httpRequestFromUrl(url))
                 .withMethod("POST")
                 .withBody(ByteArray.byteArray(body.getBytes(StandardCharsets.UTF_8)));
             for (Map.Entry<String, String> h : headers.entrySet()) {
