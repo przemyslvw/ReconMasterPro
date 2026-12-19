@@ -257,6 +257,17 @@ public class AiClientTest {
     }
 
     @Test
+    void noResponseMessageNamesServerEvenWhenHostIsNotAValidHostname() {
+        // java.net.URI returns a null host for names with '_' (container names).
+        assertTrue(AiClient.noResponseMessage("http://ollama_local:11434/v1", 600_000)
+            .startsWith("No response from ollama_local:11434 within 600 s"));
+        assertTrue(AiClient.noResponseMessage("localhost:11434/v1", 600_000)
+            .startsWith("No response from the AI endpoint within 600 s"));
+        assertTrue(AiClient.noResponseMessage("not a url", 90_000)
+            .startsWith("No response from the AI endpoint within 90 s"));
+    }
+
+    @Test
     void missingResponseGivesReadableMessageInsteadOfHttpError0() {
         // Burp reports a timeout or refused connection as a response with status code 0.
         AiClient noAnswer = new AiClient(settings, (url, body, headers, timeoutMillis) ->

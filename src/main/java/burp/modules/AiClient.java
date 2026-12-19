@@ -317,13 +317,15 @@ public class AiClient {
 
     /** Burp reports a missing response as status 0; say what that means instead of "HTTP Error 0". */
     static String noResponseMessage(String url, long timeoutMillis) {
-        String endpoint;
+        String endpoint = null;
         try {
-            java.net.URI uri = java.net.URI.create(url);
-            endpoint = uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
-        } catch (IllegalArgumentException e) {
-            endpoint = "the AI endpoint";
+            // Authority, not host: getHost() is null for names with '_' (e.g. a container
+            // name like ollama_local), while the authority still names the server and port.
+            endpoint = java.net.URI.create(url.trim()).getAuthority();
+        } catch (IllegalArgumentException | NullPointerException e) {
+            // fall through to the generic name
         }
+        if (endpoint == null || endpoint.isEmpty()) endpoint = "the AI endpoint";
         return "No response from " + endpoint + " within " + (timeoutMillis / 1000) + " s. "
             + "The server did not answer in time, refused the connection or is not running. "
             + "Check the URL in Settings and that the server is reachable from Burp.";
