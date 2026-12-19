@@ -140,13 +140,16 @@ public class AiAnalyzerTest {
         settings.setAiMaskSecrets(true);
         settings.setAiMaskDomains(true);
         secrets.add(new Secret("AWS Access Key ID", "CRITICAL", "AKIAIOSFODNN7HFXJMYQ",
-            "...s://cdn.example.org/logo.png?AWSAccessKeyId=AKIAI...&Signature=SIGSECRET\"> "
+            // The URL sits inside the context, not on its cut edge, so only parameter
+            // masking (not edge-fragment removal) can keep the signature out.
+            "...ader <img src=\"https://cdn.example.org/logo.png?AWSAccessKeyId=AKIAI...&Signature=SIGSECRET\"> "
                 + "<script>var cfg={db:'jenkins.corp-int...",
             "127.0.0.1", "http://127.0.0.1:18080/", "regex"));
 
         String prompt = analyzer.buildUserPrompt();
 
         assertFalse(prompt.contains("SIGSECRET"), prompt);
+        assertTrue(prompt.contains("Signature=***"), prompt);
         assertFalse(prompt.contains("jenkins"), prompt);
         assertFalse(prompt.contains("AKIAIOSFODNN7HFXJMYQ"), prompt);
     }
