@@ -176,6 +176,7 @@ public class TimelinePanel extends JPanel {
         switch (eventType) {
             case "NEW_ENDPOINT":       return "New Endpoint";
             case "ENDPOINT_CHANGED":   return "Status Changed";
+            case "ENDPOINT_OBSERVED":  return "First Response";
             case "HIGH_RISK_ENDPOINT": return "High Risk";
             case "NEW_TECH":           return "New Technology";
             case "NEW_SECRET":         return "SECRET FOUND";

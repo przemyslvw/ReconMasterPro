@@ -150,4 +150,20 @@ class TimelineAnalyzerTest {
         assertEquals(1, emitted.size());
         assertEquals("ENDPOINT_CHANGED", emitted.get(0).eventType);
     }
+
+    @Test
+    void linkedPathRequestedLaterEmitsFirstResponse() {
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin/export", Endpoint.STATUS_UNKNOWN));
+        emitted.clear();
+
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin/export", 200));
+
+        assertEquals(1, emitted.size(), "events: " + emitted.size());
+        assertEquals("ENDPOINT_OBSERVED", emitted.get(0).eventType);
+        assertEquals(200, db.getStatusCode("example.com", "GET", "/admin/export"));
+
+        emitted.clear();
+        analyzer.trackEndpoint(new Endpoint("example.com", "GET", "/admin/export", 200));
+        assertTrue(emitted.isEmpty(), "A repeated response is not a new event");
+    }
 }
