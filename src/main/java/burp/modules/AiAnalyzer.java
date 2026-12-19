@@ -152,7 +152,8 @@ public class AiAnalyzer {
                 sb.append("|---|---|---|---|---|\n");
                 for (Endpoint e : endpoints) {
                     String eHost = maskDomains ? maskText(e.host, hostMap) : e.host;
-                    String ePath = maskDomains ? maskText(e.path, hostMap) : e.path;
+                    String rawPath = maskSecrets ? maskTokenLike(e.path) : e.path;
+                    String ePath = maskDomains ? maskText(rawPath, hostMap) : rawPath;
                     String status = e.statusCode >= 0 ? String.valueOf(e.statusCode) : "linked, not requested";
                     sb.append(String.format("| %s | %s | %s | %d | %s |\n", e.method, ePath, status, e.riskScore, eHost));
                 }
@@ -369,10 +370,20 @@ public class AiAnalyzer {
         }
         if (maskSecrets) {
             ctx = URL_PARAM_VALUE.matcher(ctx).replaceAll("$1***");
+            ctx = PERSONAL_FIELD.matcher(ctx).replaceAll("$1$2***$2");
             ctx = maskTokenLike(ctx);
         }
         return ctx;
     }
+
+    /**
+     * Value of a personal-data field in JSON or a JS object literal. A login response carries
+     * the user's name and e-mail next to the token the scanner found (Chatwoot /auth/sign_in:
+     * "access_token":"...","available_name":"Jan Kowalski").
+     */
+    private static final Pattern PERSONAL_FIELD = Pattern.compile(
+        "([\"']?(?:[a-z_]*name|e-?mail|phone(?:_number)?|mobile|address|birth_?date|pesel)[\"']?\\s*:\\s*)([\"'])(?:\\\\.|(?!\\2).){0,300}?\\2",
+        Pattern.CASE_INSENSITIVE);
 
     /**
      * Run of token characters long enough to be a credential; checked by {@link #looksRandom}.
@@ -428,9 +439,10 @@ public class AiAnalyzer {
         return "***";
     }
 
+    /** A path segment made of words, or too short to carry a secret ("h", "v1", "jsd"). */
     private static boolean wordLike(String seg) {
         String alnum = seg.replaceAll("[^A-Za-z0-9]", "");
-        return alnum.isEmpty() || averageWordLength(alnum) >= 3.0;
+        return alnum.length() <= 4 || averageWordLength(alnum) >= 3.0;
     }
 
     /**
@@ -472,9 +484,10 @@ public class AiAnalyzer {
         return n;
     }
 
-    /** With secret masking on, query strings (which often carry tokens) are left out. */
+    /** With secret masking on, query strings are left out and token-like path segments masked. */
     private static String urlForPrompt(String url, boolean maskSecrets) {
-        return maskSecrets ? GraphQLExtractor.withoutQuery(url) : url;
+        // Tokens also travel in the path (e.g. Cloudflare challenge URLs), not only in the query.
+        return maskSecrets ? maskTokenLike(GraphQLExtractor.withoutQuery(url)) : url;
     }
 
     private static String lower(String s) {

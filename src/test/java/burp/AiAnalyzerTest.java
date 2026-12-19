@@ -566,6 +566,35 @@ public class AiAnalyzerTest {
         }
     }
 
+    /** Test 0004: Chatwoot /auth/sign_in put the user's name next to the access token. */
+    @Test
+    void contextMasksPersonalFieldsWhenSecretMaskingIsOn() {
+        String raw = "{\"data\":{\"access_token\":\"JiN4su...67he\",\"account_id\":1,"
+            + "\"available_name\":\"Jan Kowalski\",\"email\":\"jan@firma.example\",\"phone_number\":\"+48 600 100 200\","
+            + "\"display_name\":\"Jan \\\"JK\\\" K.\"}} {name: 'Anna Nowak', role: 'admin'}";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        for (String pii : new String[]{"Kowalski", "jan@firma", "600 100", "JK", "Anna Nowak"}) {
+            assertFalse(ctx.contains(pii), pii + " in " + ctx);
+        }
+        assertTrue(ctx.contains("\"available_name\":\"***\""), ctx);
+        assertTrue(ctx.contains("\"account_id\":1"), ctx);
+        assertTrue(ctx.contains("role: 'admin'"), ctx);
+        assertEquals(raw, AiAnalyzer.contextForPrompt(raw, false, false));
+    }
+
+    /** Test 0004: a Cloudflare challenge token in an endpoint path reached the prompt. */
+    @Test
+    void endpointPathTokensAreMaskedInPrompt() {
+        Endpoint e = new Endpoint("a.example", "POST",
+            "/cdn-cgi/challenge-platform/h/g/jsd/oneshot/17ee31ac63b7/lt2gMAmqy6JfEO1yTymF_7oL7igvNzcJ4KBwrVN9okI/a6c5e63a89b1020f", 200);
+        e.riskScore = 50;
+        endpoints.add(e);
+        String prompt = analyzer.buildUserPrompt();
+        assertFalse(prompt.contains("lt2gMAmqy6JfEO1yTymF"), prompt);
+        assertFalse(prompt.contains("a6c5e63a89b1020f"), prompt);
+        assertTrue(prompt.contains("/cdn-cgi/challenge-platform/h/g/jsd/oneshot/"), prompt);
+    }
+
     @Test
     void contextKeepsIdentifiersSlugsAndPlaceholders() {
         String raw = "avatar_128_access_token subscription_cancels_on LOGO_THUMBNAIL getElementById "
