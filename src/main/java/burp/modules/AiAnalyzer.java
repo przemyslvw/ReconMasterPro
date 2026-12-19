@@ -46,7 +46,11 @@ public class AiAnalyzer {
                "Analyze the target's attack surface based on the security findings and reconnaissance data provided below.\n" +
                "Your task is to identify potential vulnerabilities, assess the risk, and recommend specific, actionable exploitation steps and commands.\n" +
                "Base every statement on the data provided. Use only the hosts, paths and values given; " +
-               "do not invent targets or use generic placeholders such as example.com.\n\n" +
+               "do not invent targets or use generic placeholders such as example.com.\n" +
+               "Name a vulnerability class (file upload, open redirect, missing security headers, outdated " +
+               "versions and so on) only when a finding below shows it. The data does not include response " +
+               "security headers, so do not judge them. Endpoints marked \"linked, not requested\" and LOW " +
+               "findings are leads to verify, not confirmed vulnerabilities. If the data shows little risk, say so.\n\n" +
                "Write in English. Format your output in Markdown with the following headings:\n" +
                "# Risk Summary\n" +
                "Provide a high-level summary of the target's attack surface and overall security posture.\n\n" +
@@ -365,8 +369,107 @@ public class AiAnalyzer {
         }
         if (maskSecrets) {
             ctx = URL_PARAM_VALUE.matcher(ctx).replaceAll("$1***");
+            ctx = maskTokenLike(ctx);
         }
         return ctx;
+    }
+
+    /**
+     * Run of token characters long enough to be a credential; checked by {@link #looksRandom}.
+     * '/' and '+' belong to the base64 alphabet, '_' and '-' to base64url.
+     */
+    private static final Pattern TOKEN_CANDIDATE =
+        Pattern.compile("(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{16,}(?![A-Za-z0-9_+/=-])");
+
+    private static final Pattern UUID_IN_TOKEN =
+        Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
+
+    /** Words of an identifier: an acronym, a (capitalised) word or a number. */
+    private static final Pattern IDENTIFIER_WORD = Pattern.compile("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+");
+
+    /**
+     * The context is a window of the page around a secret, so it can hold other credentials
+     * the scanner has no pattern for, e.g. Chatwoot's {@code chatwootPubsubToken = '...'} next to
+     * {@code window.authToken}. With secret masking on, every random-looking run is replaced.
+     */
+    static String maskTokenLike(String ctx) {
+        java.util.regex.Matcher m = TOKEN_CANDIDATE.matcher(ctx);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(maskCandidate(m.group())));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * An absolute path whose other segments are words loses only its random segment
+     * ("/_next/static/chunks/***"); anything else random-looking is replaced as a whole,
+     * so a base64 token split by '/' never leaves part of itself behind.
+     */
+    private static String maskCandidate(String c) {
+        if (!looksRandom(c)) return c;
+        String[] segments = c.split("/", -1);
+        // Only an absolute path: a base64 token with '/' inside must not leave short pieces behind.
+        if (c.startsWith("/") && segments.length > 2) {
+            boolean path = true;
+            for (String seg : segments) {
+                if (!looksRandom(seg) && !wordLike(seg)) { path = false; break; }
+            }
+            if (path) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < segments.length; i++) {
+                    if (i > 0) sb.append('/');
+                    sb.append(looksRandom(segments[i]) ? "***" : segments[i]);
+                }
+                return sb.toString();
+            }
+        }
+        return "***";
+    }
+
+    private static boolean wordLike(String seg) {
+        String alnum = seg.replaceAll("[^A-Za-z0-9]", "");
+        return alnum.isEmpty() || averageWordLength(alnum) >= 3.0;
+    }
+
+    /**
+     * Random-looking. Heuristic, so it can miss: it catches UUIDs, hex strings, runs that
+     * mix letters and digits back and forth (tokens, hashes, base64) and runs whose letters
+     * and digits split into words shorter than 3 characters on average ("jJT1ofQw..." =
+     * j JT 1 of Qw). Identifiers, constants and paths are made of longer words
+     * ("encodeURIComponent", "avatar_128_access_token", "/docs/opracowanie-iso27002/srodki")
+     * and are kept. Measured on 5 000 random strings per kind: a random token made only of
+     * letters is indistinguishable from a word and passes about one time in five; mixed-case
+     * base64/base62 passes about 3% at 16 characters and none at 40.
+     */
+    static boolean looksRandom(String s) {
+        if (UUID_IN_TOKEN.matcher(s).find()) return true;
+        for (String run : s.split("[^A-Za-z0-9]+")) {
+            if (run.length() < 12) continue;
+            long digits = run.chars().filter(Character::isDigit).count();
+            boolean hex = run.matches("[0-9a-fA-F]+") && digits < run.length();
+            if (hex && (digits >= 2 || run.length() >= 24)) return true;
+            if (digits >= 2 && letterDigitSwitches(run) >= 4) return true;
+            if (averageWordLength(run) < 3.0) return true;
+        }
+        String alnum = s.replaceAll("[^A-Za-z0-9]", "");
+        return alnum.length() >= 12 && averageWordLength(alnum) < 3.0;
+    }
+
+    private static double averageWordLength(String alnum) {
+        java.util.regex.Matcher w = IDENTIFIER_WORD.matcher(alnum);
+        int words = 0;
+        while (w.find()) words++;
+        return words == 0 ? Double.MAX_VALUE : (double) alnum.length() / words;
+    }
+
+    private static int letterDigitSwitches(String run) {
+        int n = 0;
+        for (int i = 1; i < run.length(); i++) {
+            if (Character.isDigit(run.charAt(i)) != Character.isDigit(run.charAt(i - 1))) n++;
+        }
+        return n;
     }
 
     /** With secret masking on, query strings (which often carry tokens) are left out. */
