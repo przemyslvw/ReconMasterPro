@@ -74,7 +74,7 @@ On Burp Suite Community Edition these checks are not registered; all panels work
    mvn clean package
    ```
 2. In Burp Suite: **Extensions** → **Installed** → **Add**
-3. Select extension type **Java** and choose the shaded JAR: `target/reconmaster-pro-1.1.0-jar-with-dependencies.jar`
+3. Select extension type **Java** and choose the shaded JAR: `target/reconmaster-pro-1.1.1-jar-with-dependencies.jar`
 
 ## Configuration
 Open Burp's **Settings** window and search for **ReconMaster** (or click **Provider & API key settings...** in the AI Assistant tab):
