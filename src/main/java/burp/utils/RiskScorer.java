@@ -23,7 +23,8 @@ public class RiskScorer {
      */
     private static final Set<String> FALSE_FRIENDS = Set.of(
         "managed", "management", "manages", "author", "authors", "authored",
-        "important", "importance", "secretary", "secretariat");
+        "important", "importance", "secretary", "secretariat",
+        "debugowanie", "configurator");
 
     private static final List<String> LOW_RISK_EXTENSIONS =
         List.of(".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif",

@@ -79,6 +79,9 @@ class RiskScorerTest {
         assertEquals(10, get("/blog/author/jan"));
         assertEquals(10, get("/news/important-changes"));
         assertEquals(10, get("/team/secretary"));
+        // Test 0004: a Polish blog slug and Odoo's product configurator.
+        assertEquals(10, get("/docs/atuin-kurs-wstep/atuin-kurs-problemy-debugowanie"));
+        assertEquals(10, get("/sale/product_configurator/get_values"));
     }
 
     @Test
