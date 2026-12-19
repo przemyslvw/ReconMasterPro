@@ -48,6 +48,14 @@ public class TimelineAnalyzer {
                     "endpoint"));
             }
         } else {
+            if (prevStatus < 0 && ep.statusCode >= 0) {
+                // First seen as a link, now actually requested: the first real response.
+                emit(new TimelineEvent("ENDPOINT_OBSERVED", ep.host,
+                    String.format("First response: %s %s (status %d, risk %d)",
+                        ep.method, ep.path, ep.statusCode, ep.riskScore),
+                    riskToSeverity(ep.riskScore),
+                    "endpoint"));
+            }
             // sprawdź zmianę statusu
             if (prevStatus >= 0 && ep.statusCode >= 0 && prevStatus != ep.statusCode) {
                 emit(new TimelineEvent("ENDPOINT_CHANGED", ep.host,

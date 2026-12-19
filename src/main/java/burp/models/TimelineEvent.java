@@ -4,7 +4,7 @@ import java.time.Instant;
 
 public class TimelineEvent {
     public int id;
-    public String eventType;    // NEW_ENDPOINT | ENDPOINT_CHANGED | NEW_TECH | NEW_SECRET
+    public String eventType;    // NEW_ENDPOINT | ENDPOINT_CHANGED | ENDPOINT_OBSERVED | HIGH_RISK_ENDPOINT | NEW_TECH | NEW_SECRET
     public String host;
     public String message;
     public String severity;     // INFO | LOW | MEDIUM | HIGH | CRITICAL
