@@ -16,6 +16,10 @@ import java.util.regex.Pattern;
 
 public class SecretsScanner extends AbstractReconHandler {
 
+    /** "user:password" of a URL: userinfo characters (no "/", "?", "#", "@", quotes, brackets), password at least 4 long. */
+    private static final String USERINFO =
+        "[^\\s:@/?#\"'`<>{}\\[\\]\\\\]+:[^\\s@/?#\"'`<>{}\\[\\]\\\\]{4,}";
+
     // ── Wzorce regex — kolejność: od najpoważniejszych ────────────────
     private static final List<SecretPattern> PATTERNS = List.of(
 
@@ -100,17 +104,20 @@ public class SecretsScanner extends AbstractReconHandler {
             "(eyJ[a-zA-Z0-9+/=_\\-]{8,}\\.[a-zA-Z0-9+/=_\\-]{8,}\\.[a-zA-Z0-9+/=_\\-]{8,})",
             "MEDIUM", 1),
 
-        // Credentiale w URL — MEDIUM
+        // Credentiale w URL — MEDIUM. User and password are userinfo (RFC 3986): no '/', '?', '#',
+        // '@', quotes, backticks or brackets (sub-delimiters such as ',' and ';' are allowed).
+        // Without that the match ran from one URL in JSON-LD to the next "@id"/"@type" key
+        // (https://schema.org","@type).
         new SecretPattern("Credentials in URL",
-            "(https?://[^:@\\s]+:[^@\\s]{4,}@[^\\s\"'<>]+)",
+            "(https?://" + SecretsScanner.USERINFO + "@[^\\s\"'<>]+)",
             "MEDIUM", 1),
 
         // Connection strings — MEDIUM
         new SecretPattern("MongoDB Connection String",
-            "(mongodb(?:\\+srv)?://[^:]+:[^@]{4,}@[^\\s\"'<>]+)",
+            "(mongodb(?:\\+srv)?://" + SecretsScanner.USERINFO + "@[^\\s\"'<>]+)",
             "MEDIUM", 1),
         new SecretPattern("PostgreSQL Connection String",
-            "(postgres(?:ql)?://[^:]+:[^@]{4,}@[^\\s\"'<>]+)",
+            "(postgres(?:ql)?://" + SecretsScanner.USERINFO + "@[^\\s\"'<>]+)",
             "MEDIUM", 1),
 
         // Generic Bearer — LOW (wysokie FP, ostatni)
