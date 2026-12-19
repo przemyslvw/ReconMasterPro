@@ -43,7 +43,7 @@ public class CsvReportWriter {
         for (Endpoint e : data.endpoints) {
             sb.append(row(e.host, e.method, e.path,
                 nz(e.patternGroup), str(e.riskScore),
-                str(e.statusCode),
+                e.statusLabel(),   // "linked" for paths seen only as links, never -1
                 ts(e.discoveredAt)));
         }
         return sb.toString();

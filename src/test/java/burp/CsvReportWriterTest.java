@@ -64,6 +64,20 @@ class CsvReportWriterTest {
     }
 
     @Test
+    void linkedEndpointIsLabelledInsteadOfMinusOne() {
+        Endpoint linked = new Endpoint("example.com", "GET", "/admin/export", Endpoint.STATUS_UNKNOWN);
+        Endpoint seen = new Endpoint("example.com", "GET", "/api/users", 200);
+        ReportData data = new ReportData("example.com",
+            List.of(linked, seen), List.of(), List.of(), List.of(), List.of(), List.of());
+
+        String csv = CsvReportWriter.writeCsvFiles(data).get("endpoints.csv");
+        assertFalse(csv.contains(",-1,"), csv);
+        assertTrue(csv.contains("/admin/export,"), csv);
+        assertTrue(csv.contains(",linked,"), csv);
+        assertTrue(csv.contains(",200,"), csv);
+    }
+
+    @Test
     void endpointsCsvContainsData() {
         Endpoint ep = new Endpoint("example.com", "POST", "/api/login", 200);
         ep.patternGroup = "/api/login";
