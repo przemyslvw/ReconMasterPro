@@ -75,7 +75,9 @@ public class EndpointDiscovery extends AbstractReconHandler {
                 try {
                     URL u = new URL(fullMatcher.group());
                     if (u.getHost().equalsIgnoreCase(host)) {
-                        extractedPaths.add(u.getPath());
+                        // "https://host" without a path is the root, not an empty path.
+                        String path = u.getPath();
+                        extractedPaths.add(path.isEmpty() ? "/" : path);
                     }
                 } catch (MalformedURLException ignored) {}
             }
