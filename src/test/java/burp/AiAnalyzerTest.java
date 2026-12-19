@@ -103,6 +103,18 @@ public class AiAnalyzerTest {
         assertFalse(prompt.matches("(?s).*[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ].*"), prompt);
     }
 
+    /**
+     * Regression (test 0003): the model reported file uploads, open redirects and missing CSP/HSTS
+     * that no finding showed (the site sends a full set of security headers).
+     */
+    @Test
+    void systemPromptLimitsClaimsToTheFindings() {
+        String prompt = analyzer.buildSystemPrompt();
+        assertTrue(prompt.contains("only when a finding below shows it"), prompt);
+        assertTrue(prompt.contains("does not include response security headers"), prompt);
+        assertTrue(prompt.contains("leads to verify, not confirmed vulnerabilities"), prompt);
+    }
+
     @Test
     void contextDropsHostFragmentCutAtTheEnd() {
         String ctx = AiAnalyzer.contextForPrompt("...<script>var cfg={db:'jenkins.corp-int...", true, true);
@@ -484,5 +496,89 @@ public class AiAnalyzerTest {
         assertTrue(found.isEmpty(), found.toString());
         assertTrue(AiAnalyzer.hostsInText("see db.internal and api.client.co.uk").containsAll(
             java.util.List.of("db.internal", "api.client.co.uk")));
+    }
+
+    // ── Regression: real sites (test 0003) ───────────────────────────
+
+    /**
+     * Chatwoot's widget page: the scanner found window.authToken (a JWT) and redacted it, but the
+     * pubsub token next to it went to the AI provider in full.
+     */
+    @Test
+    void contextMasksNeighbouringTokenWhenSecretMaskingIsOn() {
+        String raw = "...Socket = 'wss://x' window.chatwootPubsubToken = 'jJT1ofQwVE1davhvFF5skRAS' "
+            + "window.authToken = 'eyJhbGci...UV-8' window.globalConfig = {\"LOGO_THUMBNAIL\":\"...";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        assertFalse(ctx.contains("jJT1ofQwVE1davhvFF5skRAS"), ctx);
+        assertTrue(ctx.contains("chatwootPubsubToken = '***'"), ctx);
+        assertTrue(ctx.contains("eyJhbGci...UV-8"), ctx);
+        assertTrue(ctx.contains("LOGO_THUMBNAIL"), ctx);
+    }
+
+    @Test
+    void contextMasksUuidsAndHexIds() {
+        String raw = "\"sessionId\":\"cea7d069-680d-5ec5-ae70-7cbf125d274f\",\"build\":\"7cbf125d274fa6b4904b\"";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        assertFalse(ctx.contains("cea7d069"), ctx);
+        assertFalse(ctx.contains("7cbf125d274fa6b4904b"), ctx);
+    }
+
+    /** Review round 1: base64 with '/', a UUID with few letter-digit switches, base64url. */
+    @Test
+    void contextMasksBase64UuidAndBase64UrlTokens() {
+        String raw = "window.chatwootPubsubToken = 'jJT1ofQwVE1/avhvFF5skRAS' "
+            + "\"sessionId\":\"550e8400-e29b-41d4-a716-446655440000\" t = 'kL9_mN2-pQ7_rS4-tU8_vW1x' "
+            + "img = 'iVBORw0KGgoAAAANSUhEUgAA+/8='";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        assertFalse(ctx.contains("jJT1"), ctx);
+        assertFalse(ctx.contains("avhvFF5skRAS"), ctx);
+        assertFalse(ctx.contains("550e8400"), ctx);
+        assertFalse(ctx.contains("446655440000"), ctx);
+        assertFalse(ctx.contains("kL9"), ctx);
+        assertFalse(ctx.contains("iVBORw0KGgo"), ctx);
+    }
+
+    /** Review round 2: lowercase+digit tokens, hex without many digit switches, hashed path segments. */
+    @Test
+    void contextMasksLowercaseAndHexTokensAndOnlyTheHashOfAPath() {
+        String raw = "k = 'c4anec0wemilckzp42' id = '0123456789abcdef0123456789abcdef' "
+            + "src=\"/_next/static/chunks/309f7c379a30a5dd\"";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        assertFalse(ctx.contains("c4anec0wemilckzp42"), ctx);
+        assertFalse(ctx.contains("0123456789abcdef"), ctx);
+        assertTrue(ctx.contains("/_next/static/chunks/***"), ctx);
+    }
+
+    /** Measured share of random tokens that pass, so a weaker heuristic shows up as a failure. */
+    @Test
+    void randomTokensRarelyPass() {
+        java.util.Random rnd = new java.util.Random(42);
+        String[] alphabets = {"abcdefghijklmnopqrstuvwxyz0123456789", "0123456789abcdef",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
+        for (String alphabet : alphabets) {
+            int passed = 0;
+            for (int i = 0; i < 2000; i++) {
+                StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < 24; k++) sb.append(alphabet.charAt(rnd.nextInt(alphabet.length())));
+                if (!AiAnalyzer.contextForPrompt(sb.toString(), true, false).equals("***")) passed++;
+            }
+            assertTrue(passed <= 60, alphabet + ": " + passed + " of 2000 random 24-char tokens passed");
+        }
+    }
+
+    @Test
+    void contextKeepsIdentifiersSlugsAndPlaceholders() {
+        String raw = "avatar_128_access_token subscription_cancels_on LOGO_THUMBNAIL getElementById "
+            + "encodeURIComponent XMLHttpRequestUpload __REACT_DEVTOOLS_GLOBAL_HOOK__ FACEBOOK_API_VERSION "
+            + "qrToImageData useI18nComponentName getElementsByTagName /ms-icon-144x144 "
+            + "/docs/opracowanie-iso27002/srodki /blog/managed-agents-rozdzielenie-mozgu-od-rak "
+            + "https://target-14.local/#website";
+        assertEquals(raw, AiAnalyzer.contextForPrompt(raw, true, false));
+    }
+
+    @Test
+    void contextKeepsTokensWhenSecretMaskingIsOff() {
+        String raw = "token = 'jJT1ofQwVE1davhvFF5skRAS'";
+        assertEquals(raw, AiAnalyzer.contextForPrompt(raw, false, false));
     }
 }
