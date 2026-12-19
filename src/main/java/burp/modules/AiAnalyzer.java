@@ -238,7 +238,8 @@ public class AiAnalyzer {
                         sVal = maskText(sVal, hostMap);
                         sUrl = maskText(sUrl, hostMap);
                     }
-                    String sCtx = maskDomains ? maskText(s.context, hostMap) : s.context;
+                    String sCtx = contextForPrompt(s.context, maskSecrets, maskDomains);
+                    if (maskDomains) sCtx = maskText(sCtx, hostMap);
                     sCtx = sCtx.replace("|", "\\|").replace("\n", " ").replace("\r", " ");
                     sb.append(String.format("| %s | %s | %s | %s | %s | %s | %s |\n",
                             s.type, s.severity, sVal, sHost, sUrl, s.detectedBy, sCtx));
@@ -340,6 +341,32 @@ public class AiAnalyzer {
         int keep = twoPartSuffix ? 3 : 2;
         if (l.length <= keep) return null;
         return String.join(".", java.util.Arrays.copyOfRange(l, l.length - keep, l.length));
+    }
+
+    /** Token cut by the context window: everything up to the nearest space, quote or bracket. */
+    private static final Pattern LEADING_CUT_TOKEN = Pattern.compile("^\\.\\.\\.[^\\s'\"`<>(){}\\[\\]]+");
+    private static final Pattern TRAILING_CUT_TOKEN = Pattern.compile("[^\\s'\"`<>(){}\\[\\]]+\\.\\.\\.$");
+    /** Value of a URL query or fragment parameter, e.g. presigned-URL Signature=... */
+    private static final Pattern URL_PARAM_VALUE = Pattern.compile("([?&#;][A-Za-z0-9_.\\-]{1,64}=)[^&\\s'\"`<>#]+");
+
+    /**
+     * Secret context as sent to the AI provider. The scanner cuts the context at a fixed
+     * radius, which can leave half a host name or half a token at either edge; a fragment
+     * no longer matches the host or secret it came from, so masking would let it through.
+     * Those edge fragments are dropped. With secret masking on, URL parameter values in the
+     * context (presigned-URL signatures, tokens) are replaced like query strings in URLs.
+     */
+    public static String contextForPrompt(String context, boolean maskSecrets, boolean maskDomains) {
+        if (context == null) return "";
+        String ctx = context;
+        if (maskSecrets || maskDomains) {
+            ctx = LEADING_CUT_TOKEN.matcher(ctx).replaceFirst("...");
+            ctx = TRAILING_CUT_TOKEN.matcher(ctx).replaceFirst("...");
+        }
+        if (maskSecrets) {
+            ctx = URL_PARAM_VALUE.matcher(ctx).replaceAll("$1***");
+        }
+        return ctx;
     }
 
     /** With secret masking on, query strings (which often carry tokens) are left out. */

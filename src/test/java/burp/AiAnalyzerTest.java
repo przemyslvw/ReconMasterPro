@@ -104,6 +104,54 @@ public class AiAnalyzerTest {
     }
 
     @Test
+    void contextDropsHostFragmentCutAtTheEnd() {
+        String ctx = AiAnalyzer.contextForPrompt("...<script>var cfg={db:'jenkins.corp-int...", true, true);
+        assertFalse(ctx.contains("jenkins"), ctx);
+        assertFalse(ctx.contains("corp-int"), ctx);
+        assertTrue(ctx.endsWith("db:'..."), ctx);
+    }
+
+    @Test
+    void contextDropsFragmentCutAtTheStart() {
+        String ctx = AiAnalyzer.contextForPrompt("...rp-internal.net/admin' rel=x>", false, true);
+        assertFalse(ctx.contains("internal"), ctx);
+        assertTrue(ctx.startsWith("...'"), ctx);
+    }
+
+    @Test
+    void contextMasksUrlParameterValuesWhenSecretMaskingIsOn() {
+        String raw = "<img src=\"https://h.example/logo.png?AWSAccessKeyId=AKIAI...&Signature=SIGSECRET\"> "
+            + "<a href=\"/login#access_token=FRAGMENTSECRET\">";
+        String ctx = AiAnalyzer.contextForPrompt(raw, true, false);
+        assertFalse(ctx.contains("SIGSECRET"), ctx);
+        assertFalse(ctx.contains("FRAGMENTSECRET"), ctx);
+        assertTrue(ctx.contains("Signature=***"), ctx);
+        assertTrue(ctx.contains("access_token=***"), ctx);
+    }
+
+    @Test
+    void contextIsUnchangedWhenMaskingIsOff() {
+        String raw = "...x?Signature=SIGSECRET db:'jenkins.corp-int...";
+        assertEquals(raw, AiAnalyzer.contextForPrompt(raw, false, false));
+    }
+
+    @Test
+    void promptCarriesNoSignatureOrCutHostFromSecretContext() {
+        settings.setAiMaskSecrets(true);
+        settings.setAiMaskDomains(true);
+        secrets.add(new Secret("AWS Access Key ID", "CRITICAL", "AKIAIOSFODNN7HFXJMYQ",
+            "...s://cdn.example.org/logo.png?AWSAccessKeyId=AKIAI...&Signature=SIGSECRET\"> "
+                + "<script>var cfg={db:'jenkins.corp-int...",
+            "127.0.0.1", "http://127.0.0.1:18080/", "regex"));
+
+        String prompt = analyzer.buildUserPrompt();
+
+        assertFalse(prompt.contains("SIGSECRET"), prompt);
+        assertFalse(prompt.contains("jenkins"), prompt);
+        assertFalse(prompt.contains("AKIAIOSFODNN7HFXJMYQ"), prompt);
+    }
+
+    @Test
     void hasFindingsIsFalseWhenEverySelectedModuleIsEmpty() {
         assertFalse(analyzer.hasFindings(true, true, true, true, true, true));
     }
