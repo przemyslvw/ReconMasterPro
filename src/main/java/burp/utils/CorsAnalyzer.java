@@ -18,6 +18,13 @@ public class CorsAnalyzer {
 
         CorsFinding.IssueType type = classify(acao, hasCredentials, testedOrigin, host);
         if (type == null) return Optional.empty();
+        // "*" without credentials on a font, script, stylesheet or image is how CDNs and asset
+        // hosts are meant to be configured, and the response carries no user data. Seen
+        // passively it is noise (fonts.gstatic.com, cdnjs, a site's own /audio/ding.mp3).
+        if (type == CorsFinding.IssueType.WILDCARD_ORIGIN && testedOrigin == null
+                && isStaticAsset(url, getHeader(responseHeaders, "content-type"))) {
+            return Optional.empty();
+        }
 
         CorsFinding finding = new CorsFinding(type, host, url, method);
         finding.testedOrigin = testedOrigin;
@@ -63,6 +70,28 @@ public class CorsAnalyzer {
         }
 
         return null;
+    }
+
+    private static final java.util.regex.Pattern STATIC_PATH = java.util.regex.Pattern.compile(
+        "\\.(?:js|mjs|css|woff2?|ttf|otf|eot|png|jpe?g|gif|svg|webp|avif|ico|mp3|wav|ogg|mp4|webm|map)$",
+        java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Static asset by content type; by the path's extension only when the type is missing or
+     * generic. A specific type wins: "/api/locations.map" served as JSON is data, not a source map.
+     */
+    static boolean isStaticAsset(String url, String contentType) {
+        String ct = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT).split(";", 2)[0].trim();
+        if (ct.startsWith("font/") || ct.startsWith("image/") || ct.startsWith("audio/")
+                || ct.startsWith("video/") || ct.equals("text/css")
+                || ct.contains("javascript") || ct.startsWith("application/font")) {
+            return true;
+        }
+        boolean generic = ct.isEmpty() || ct.equals("application/octet-stream")
+            || ct.equals("binary/octet-stream") || ct.equals("text/plain");
+        if (!generic || url == null) return false;
+        String path = url.split("[?#]", 2)[0];
+        return STATIC_PATH.matcher(path).find();
     }
 
     private static String originHost(String origin) {

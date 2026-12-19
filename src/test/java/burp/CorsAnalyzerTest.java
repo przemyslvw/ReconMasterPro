@@ -206,4 +206,57 @@ class CorsAnalyzerTest {
             acao("https://example.com.evil.attacker.com", true), "https://example.com.evil.attacker.com");
         assertEquals(CorsFinding.IssueType.REFLECTED_ORIGIN_CREDENTIALS, f.orElseThrow().type);
     }
+
+    // ── Regression: real sites (test 0003) ───────────────────────────
+
+    private static Optional<CorsFinding> passive(String url, String contentType) {
+        Map<String, String> h = new HashMap<>();
+        h.put("access-control-allow-origin", "*");
+        if (contentType != null) h.put("content-type", contentType);
+        return CorsAnalyzer.analyze("cdn.example", url, "GET", h, null);
+    }
+
+    @Test
+    void passiveWildcardOnStaticAssetsIsNotReported() {
+        assertTrue(passive("https://fonts.gstatic.com/s/inter/v21/x.woff2", "font/woff2").isEmpty());
+        assertTrue(passive("https://fonts.googleapis.com/css2?family=Inter", "text/css; charset=utf-8").isEmpty());
+        assertTrue(passive("https://chat.example/audio/widget/ding.mp3", null).isEmpty());
+        assertTrue(passive("https://stats.example/script.js", "application/javascript").isEmpty());
+    }
+
+    @Test
+    void passiveWildcardOnApiIsStillReported() {
+        Optional<CorsFinding> f = passive("https://stats.example/api/send", "application/json");
+        assertTrue(f.isPresent());
+        assertEquals(CorsFinding.IssueType.WILDCARD_ORIGIN, f.get().type);
+    }
+
+    /** Review round 1: an explicit data type wins over a static-looking extension. */
+    @Test
+    void passiveWildcardOnJsonWithStaticExtensionIsReported() {
+        assertTrue(passive("https://api.example/api/locations.map", "application/json").isPresent());
+        assertTrue(passive("https://api.example/export.js", "application/json; charset=utf-8").isPresent());
+    }
+
+    @Test
+    void activeProbeWildcardOnStaticAssetIsReported() {
+        Map<String, String> h = new HashMap<>();
+        h.put("access-control-allow-origin", "*");
+        h.put("content-type", "font/woff2");
+        Optional<CorsFinding> f = CorsAnalyzer.analyze("cdn.example", "https://cdn.example/f.woff2", "GET", h,
+            "https://evil.example");
+        assertTrue(f.isPresent());
+        assertEquals(CorsFinding.IssueType.WILDCARD_ORIGIN, f.get().type);
+    }
+
+    @Test
+    void credentialedWildcardOnStaticAssetIsStillReported() {
+        Map<String, String> h = new HashMap<>();
+        h.put("access-control-allow-origin", "*");
+        h.put("access-control-allow-credentials", "true");
+        h.put("content-type", "application/javascript");
+        Optional<CorsFinding> f = CorsAnalyzer.analyze("cdn.example", "https://cdn.example/a.js", "GET", h, null);
+        assertTrue(f.isPresent());
+        assertEquals(CorsFinding.IssueType.CREDENTIALED_WILDCARD, f.get().type);
+    }
 }
