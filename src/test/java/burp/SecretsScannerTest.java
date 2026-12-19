@@ -257,4 +257,44 @@ class SecretsScannerTest {
             for (Secret s : found) assertFalse(s.context.contains("CLOyS56YyCFGeJZ"), s.type + ": " + s.context);
         }
     }
+
+    // ── Regression: real sites (test 0003) ───────────────────────────
+
+    /** JSON-LD from baluarte.pl: one URL ran into the next "@id" key and looked like user:pass@host. */
+    @Test
+    void jsonLdUrlsAreNotCredentials() {
+        String body = "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Organization\","
+            + "\"sameAs\":[\"https://www.linkedin.com/company/acme-lab\",\"https://github.com/acme-lab\"],"
+            + "\"founder\":{\"@id\":\"https://acme.example/#founder\"}},{\"@type\":\"Offer\","
+            + "\"availability\":\"https://schema.org/InStock\",\"url\":\"https://acme.example/#pricing\","
+            + "\"offeredBy\":{\"@id\":\"https://acme.example/#org\"}}]}";
+        List<Secret> found = scanner.scan("acme.example", "/", body);
+        assertTrue(found.stream().noneMatch(s -> s.type.contains("Credentials in URL")),
+            () -> "JSON-LD must not be read as credentials: " + found);
+    }
+
+    @Test
+    void jsonLdLikeConnectionStringsAreNotCredentials() {
+        // Old patterns ran over spaces, quotes and braces: "postgres://see the docs","next":{...,"@id"
+        // and a JS template literal that only builds a connection string.
+        String body = "{\"docs\":\"postgres://see the docs\",\"next\":{\"title\":\"x\",\"@id\":\"y\"}} "
+            + "const uri = `mongodb://${user}:${pass}@${host}/db`;";
+        List<Secret> found = scanner.scan("acme.example", "/app.js", body);
+        assertTrue(found.stream().noneMatch(s -> s.type.contains("Connection String")),
+            () -> "text around a scheme must not be read as a connection string: " + found);
+    }
+
+    @Test
+    void credentialsWithSubDelimitersInPasswordAreStillFound() {
+        String body = "url: \"https://deploy:p,a;ss(w)rd!@ci.acme.io/hook\"";
+        List<Secret> found = scanner.scan("acme.io", "/config.js", body);
+        assertTrue(found.stream().anyMatch(s -> s.type.contains("Credentials in URL")), () -> found.toString());
+    }
+
+    @Test
+    void postgresConnectionStringIsStillFound() {
+        String body = "DATABASE_URL=postgresql://app:Xk9pQ2mZ@db.internal:5432/prod";
+        List<Secret> found = scanner.scan("acme.io", "/env", body);
+        assertTrue(found.stream().anyMatch(s -> s.type.contains("PostgreSQL")), () -> found.toString());
+    }
 }
