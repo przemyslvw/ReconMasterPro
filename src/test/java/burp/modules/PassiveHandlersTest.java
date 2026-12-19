@@ -55,6 +55,24 @@ class PassiveHandlersTest {
             "Fragment or matrix parameter kept in a path: " + found.stream().map(e -> e.path).toList());
     }
 
+    /** Regression (test 0003): a link to "https://host" showed up as an endpoint with an empty path. */
+    @Test
+    void linkToBareOriginIsTheRootPath() throws Exception {
+        List<Endpoint> found = new CopyOnWriteArrayList<>();
+        EndpointDiscovery d = new EndpointDiscovery(found::add);
+
+        HttpRequest req = Fakes.request("a.example", "GET", "https://a.example/blog", "/blog");
+        Fakes.deliver(d, Fakes.response(req, 200, Fakes.headers("Content-Type", "text/html"),
+            "<script type=\"application/ld+json\">{\"url\":\"https://a.example\"}</script>"
+                + "<a href=\"https://a.example/blog/rss.xml\">rss</a>"));
+        Fakes.drain(d);
+
+        List<String> paths = found.stream().map(e -> e.path).toList();
+        assertTrue(paths.stream().noneMatch(String::isEmpty), "Empty path recorded: " + paths);
+        assertTrue(paths.contains("/"), "Bare origin must be recorded as the root: " + paths);
+        assertTrue(paths.contains("/blog/rss.xml"), paths.toString());
+    }
+
     @Test
     void secretsHandlerDropsQueryAndKeepsDistinctSecretsWithEqualRedaction() throws Exception {
         List<Secret> found = new CopyOnWriteArrayList<>();

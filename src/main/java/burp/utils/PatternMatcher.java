@@ -12,8 +12,13 @@ public class PatternMatcher {
         Pattern.compile("(?<![\\w-])[0-9a-f]{32,}(?=[.?#]|$)",
             Pattern.CASE_INSENSITIVE);
 
+    /**
+     * Whole numeric segment, optionally with file extensions ("/orders/42", "/orders/42.json",
+     * "/files/2024.tar.gz"), followed by the end, '/', or a query, fragment or matrix part.
+     * Not a number that starts a slug: "/5.23-information-security" stays as it is.
+     */
     private static final Pattern NUMERIC_RE =
-        Pattern.compile("(?<=/|^)\\d+(?=/|$|\\.)");
+        Pattern.compile("(?<=/|^)\\d+(?=/|$|(?:\\.[A-Za-z][A-Za-z0-9]{0,7})+(?:[/?#;]|$))");
 
     public String normalize(String path) {
         if (path == null || path.isEmpty()) return "/";
